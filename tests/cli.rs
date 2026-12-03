@@ -329,3 +329,74 @@ fn missing_header_format_argument_exits_with_2() {
     let out = run_xlsx(&[fixture(), "--header-format"]);
     assert_eq!(out.status.code(), Some(2));
 }
+
+const SAMPLE_BODY: &str = "Anna\t34\tWien\nBob\t28\tBerlin\n";
+
+fn stdout_of(args: &[&str]) -> String {
+    let out = run_xlsx(args);
+    assert!(out.status.success(), "{args:?}");
+    String::from_utf8(out.stdout).unwrap()
+}
+
+#[test]
+fn drop_removes_leading_rows() {
+    assert_eq!(stdout_of(&[fixture(), "-1"]), SAMPLE_BODY);
+    assert_eq!(stdout_of(&[fixture(), "-d", "1"]), SAMPLE_BODY);
+    assert_eq!(stdout_of(&[fixture(), "--drop", "1"]), SAMPLE_BODY);
+    assert_eq!(stdout_of(&[fixture(), "-d1"]), SAMPLE_BODY);
+    assert_eq!(stdout_of(&[fixture(), "-2"]), "Bob\t28\tBerlin\n");
+}
+
+#[test]
+fn drop_zero_is_noop() {
+    let default = stdout_of(&[fixture()]);
+    assert_eq!(stdout_of(&[fixture(), "-0"]), default);
+    assert_eq!(stdout_of(&[fixture(), "-d", "0"]), default);
+}
+
+#[test]
+fn drop_beyond_row_count_yields_empty_output() {
+    assert_eq!(stdout_of(&[fixture(), "-d", "100"]), "");
+}
+
+#[test]
+fn drop_last_occurrence_wins() {
+    assert_eq!(stdout_of(&[fixture(), "-1", "-2"]), "Bob\t28\tBerlin\n");
+    assert_eq!(stdout_of(&[fixture(), "-2", "-d", "1"]), SAMPLE_BODY);
+}
+
+#[test]
+fn drop_keeps_excel_header_with_pre_drop_width() {
+    assert_eq!(
+        stdout_of(&[fixture(), "-1", "-x"]),
+        format!("A\tB\tC\n{SAMPLE_BODY}")
+    );
+    assert_eq!(stdout_of(&[fixture(), "-3", "-x"]), "A\tB\tC\n");
+}
+
+#[test]
+fn drop_combines_with_fields_and_escape() {
+    assert_eq!(
+        stdout_of(&[fixture(), "-1", "-f", "C,A"]),
+        "Wien\tAnna\nBerlin\tBob\n"
+    );
+    assert_eq!(stdout_of(&[fixture(), "-1", "-e"]), SAMPLE_BODY);
+}
+
+#[test]
+fn invalid_drop_exits_with_2() {
+    for args in [
+        vec![fixture(), "-d", "a"],
+        vec![fixture(), "-d", "-1"],
+        vec![fixture(), "-d", "1:2"],
+        vec![fixture(), "-d"],
+        vec![fixture(), "-99999999999999999999999"],
+    ] {
+        let out = run_xlsx(&args);
+        assert_eq!(out.status.code(), Some(2), "{args:?}");
+    }
+    let out = run_xlsx(&[fixture(), "-d", "a"]);
+    assert!(String::from_utf8(out.stderr)
+        .unwrap()
+        .contains("invalid row count"));
+}

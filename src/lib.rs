@@ -13,6 +13,7 @@ pub enum Error {
     InvalidColumn(String),
     InvalidAlignment(String),
     InvalidHeaderFormat(String),
+    InvalidRowCount(String),
 }
 
 impl fmt::Display for Error {
@@ -23,6 +24,7 @@ impl fmt::Display for Error {
             Error::InvalidColumn(c) => write!(f, "invalid column reference: {c:?}"),
             Error::InvalidAlignment(m) => write!(f, "invalid alignment: {m}"),
             Error::InvalidHeaderFormat(m) => write!(f, "invalid header format: {m}"),
+            Error::InvalidRowCount(m) => write!(f, "invalid row count: {m}"),
         }
     }
 }
@@ -138,6 +140,20 @@ pub fn column_header(rows: &[Vec<String>], columns: Option<&[usize]>) -> Vec<Str
             .map(column_name)
             .collect(),
     }
+}
+
+/// Parse a non-negative row count made of ASCII digits only.
+pub fn parse_row_count(spec: &str) -> Result<usize, Error> {
+    if spec.is_empty() || !spec.bytes().all(|b| b.is_ascii_digit()) {
+        return Err(Error::InvalidRowCount(format!("{spec:?}")));
+    }
+    spec.parse()
+        .map_err(|_| Error::InvalidRowCount(format!("{spec:?}")))
+}
+
+/// Drop the first `n` rows.
+pub fn drop_rows(rows: Vec<Vec<String>>, n: usize) -> Vec<Vec<String>> {
+    rows.into_iter().skip(n).collect()
 }
 
 /// Backslash-escape a field so it contains no raw backslash, tab, CR or LF.
@@ -406,6 +422,33 @@ mod tests {
         assert_eq!(column_header(&[], Some(&[2, 0])), vec!["C", "A"]);
         assert_eq!(column_header(&[], Some(&[26, 5])), vec!["AA", "F"]);
         assert_eq!(column_header(&[], Some(&[0, 5])), vec!["A", "F"]);
+    }
+
+    #[test]
+    fn parse_row_count_accepts_digits() {
+        assert_eq!(parse_row_count("0").unwrap(), 0);
+        assert_eq!(parse_row_count("2").unwrap(), 2);
+        assert_eq!(parse_row_count("007").unwrap(), 7);
+    }
+
+    #[test]
+    fn parse_row_count_rejects_invalid() {
+        for s in ["", "a", "-1", "+1", "1:2", " 1", "1 ", "99999999999999999999999"] {
+            assert!(parse_row_count(s).is_err(), "{s:?}");
+        }
+    }
+
+    #[test]
+    fn drop_rows_skips_leading_rows() {
+        let rows = vec![
+            vec!["a".to_string()],
+            vec!["b".to_string()],
+            vec!["c".to_string()],
+        ];
+        assert_eq!(drop_rows(rows.clone(), 0), rows);
+        assert_eq!(drop_rows(rows.clone(), 1), rows[1..].to_vec());
+        assert!(drop_rows(rows.clone(), 3).is_empty());
+        assert!(drop_rows(rows, 10).is_empty());
     }
 
     #[test]
