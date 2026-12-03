@@ -260,3 +260,72 @@ fn tsv_to_md_no_arguments_shows_usage() {
     assert_eq!(out.status.code(), Some(2));
     assert!(String::from_utf8(out.stderr).unwrap().contains("Usage:"));
 }
+
+fn run_xlsx(args: &[&str]) -> std::process::Output {
+    Command::new(env!("CARGO_BIN_EXE_xlsx"))
+        .args(args)
+        .output()
+        .unwrap()
+}
+
+#[test]
+fn x_prepends_excel_column_names() {
+    let out = run_xlsx(&[fixture(), "-x"]);
+    assert!(out.status.success());
+    assert_eq!(
+        String::from_utf8(out.stdout).unwrap(),
+        "A\tB\tC\nName\tAge\tCity\nAnna\t34\tWien\nBob\t28\tBerlin\n"
+    );
+}
+
+#[test]
+fn header_format_excel_equals_x() {
+    let long = run_xlsx(&[fixture(), "--header-format", "excel"]);
+    let eq = run_xlsx(&[fixture(), "--header-format=excel"]);
+    let short = run_xlsx(&[fixture(), "-x"]);
+    assert!(long.status.success() && eq.status.success());
+    assert_eq!(long.stdout, short.stdout);
+    assert_eq!(eq.stdout, short.stdout);
+}
+
+#[test]
+fn header_format_none_matches_default() {
+    let none = run_xlsx(&[fixture(), "--header-format", "none"]);
+    let default = run_xlsx(&[fixture()]);
+    assert!(none.status.success());
+    assert_eq!(none.stdout, default.stdout);
+}
+
+#[test]
+fn x_with_fields_names_selected_columns() {
+    let out = run_xlsx(&[fixture(), "-x", "-f", "C,A"]);
+    assert!(out.status.success());
+    assert_eq!(
+        String::from_utf8(out.stdout).unwrap(),
+        "C\tA\nCity\tName\nWien\tAnna\nBerlin\tBob\n"
+    );
+}
+
+#[test]
+fn x_with_escape_succeeds() {
+    let out = run_xlsx(&[multiline_fixture(), "-x", "-e"]);
+    assert!(out.status.success());
+    let text = String::from_utf8(out.stdout).unwrap();
+    assert_eq!(text.lines().next(), Some("A"));
+    assert!(text.contains("line1\\nline2"));
+}
+
+#[test]
+fn invalid_header_format_exits_with_2() {
+    let out = run_xlsx(&[fixture(), "--header-format", "abc"]);
+    assert_eq!(out.status.code(), Some(2));
+    assert!(String::from_utf8(out.stderr)
+        .unwrap()
+        .contains("invalid header format"));
+}
+
+#[test]
+fn missing_header_format_argument_exits_with_2() {
+    let out = run_xlsx(&[fixture(), "--header-format"]);
+    assert_eq!(out.status.code(), Some(2));
+}
