@@ -281,11 +281,9 @@ fn x_prepends_excel_column_names() {
 #[test]
 fn header_format_excel_equals_x() {
     let long = run_xlsx(&[fixture(), "--header-format", "excel"]);
-    let eq = run_xlsx(&[fixture(), "--header-format=excel"]);
     let short = run_xlsx(&[fixture(), "-x"]);
-    assert!(long.status.success() && eq.status.success());
+    assert!(long.status.success() && short.status.success());
     assert_eq!(long.stdout, short.stdout);
-    assert_eq!(eq.stdout, short.stdout);
 }
 
 #[test]
@@ -343,7 +341,6 @@ fn drop_removes_leading_rows() {
     assert_eq!(stdout_of(&[fixture(), "-1"]), SAMPLE_BODY);
     assert_eq!(stdout_of(&[fixture(), "-d", "1"]), SAMPLE_BODY);
     assert_eq!(stdout_of(&[fixture(), "--drop", "1"]), SAMPLE_BODY);
-    assert_eq!(stdout_of(&[fixture(), "-d1"]), SAMPLE_BODY);
     assert_eq!(stdout_of(&[fixture(), "-2"]), "Bob\t28\tBerlin\n");
 }
 

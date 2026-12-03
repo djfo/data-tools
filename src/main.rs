@@ -57,15 +57,6 @@ fn main() -> ExitCode {
                     return ExitCode::from(2);
                 }
             },
-            s if s.starts_with("--header-format=") => {
-                match parse_header_format(&s["--header-format=".len()..]) {
-                    Ok(h) => header = h,
-                    Err(e) => {
-                        eprintln!("xlsx: {e}\n{USAGE}");
-                        return ExitCode::from(2);
-                    }
-                }
-            }
             "-d" | "--drop" => match args.next() {
                 Some(value) => match parse_row_count(&value) {
                     Ok(n) => drop = n,
@@ -75,10 +66,6 @@ fn main() -> ExitCode {
                     eprint!("{USAGE}");
                     return ExitCode::from(2);
                 }
-            },
-            s if s.starts_with("-d") && s.len() > 2 => match parse_row_count(&s[2..]) {
-                Ok(n) => drop = n,
-                Err(e) => return usage_error(&e),
             },
             s if s.len() > 1 && s[1..].bytes().all(|b| b.is_ascii_digit()) => {
                 match parse_row_count(&s[1..]) {
