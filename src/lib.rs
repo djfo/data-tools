@@ -12,6 +12,8 @@ pub enum Error {
     Spreadsheet(String),
     InvalidColumn(String),
     InvalidAlignment(String),
+    InvalidHeaderFormat(String),
+    InvalidRowCount(String),
 }
 
 impl fmt::Display for Error {
@@ -21,6 +23,8 @@ impl fmt::Display for Error {
             Error::Spreadsheet(m) => write!(f, "spreadsheet error: {m}"),
             Error::InvalidColumn(c) => write!(f, "invalid column reference: {c:?}"),
             Error::InvalidAlignment(m) => write!(f, "invalid alignment: {m}"),
+            Error::InvalidHeaderFormat(m) => write!(f, "invalid header format: {m}"),
+            Error::InvalidRowCount(m) => write!(f, "invalid row count: {m}"),
         }
     }
 }
@@ -103,6 +107,53 @@ pub fn read_first_sheet(path: &Path) -> Result<Vec<Vec<String>>, Error> {
         .rows()
         .map(|row| row.iter().map(|cell| cell.to_string()).collect())
         .collect())
+}
+
+/// Header row style for TSV output.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum HeaderFormat {
+    /// No added header row.
+    #[default]
+    None,
+    /// Prepend a row of Excel column names (A, B, ..., AA, ...).
+    Excel,
+}
+
+/// Parse a header format name: `none` or `excel`.
+pub fn parse_header_format(spec: &str) -> Result<HeaderFormat, Error> {
+    match spec {
+        "none" => Ok(HeaderFormat::None),
+        "excel" => Ok(HeaderFormat::Excel),
+        _ => Err(Error::InvalidHeaderFormat(format!(
+            "{spec:?} (expected none or excel)"
+        ))),
+    }
+}
+
+/// Build the Excel column name header row. With `columns` (zero-based) the
+/// names of the selected columns in the given order; otherwise `A..` up to the
+/// widest row.
+pub fn column_header(rows: &[Vec<String>], columns: Option<&[usize]>) -> Vec<String> {
+    match columns {
+        Some(cols) => cols.iter().map(|&i| column_name(i)).collect(),
+        None => (0..rows.iter().map(Vec::len).max().unwrap_or(0))
+            .map(column_name)
+            .collect(),
+    }
+}
+
+/// Parse a non-negative row count made of ASCII digits only.
+pub fn parse_row_count(spec: &str) -> Result<usize, Error> {
+    if spec.is_empty() || !spec.bytes().all(|b| b.is_ascii_digit()) {
+        return Err(Error::InvalidRowCount(format!("{spec:?}")));
+    }
+    spec.parse()
+        .map_err(|_| Error::InvalidRowCount(format!("{spec:?}")))
+}
+
+/// Drop the first `n` rows.
+pub fn drop_rows(rows: Vec<Vec<String>>, n: usize) -> Vec<Vec<String>> {
+    rows.into_iter().skip(n).collect()
 }
 
 /// Backslash-escape a field so it contains no raw backslash, tab, CR or LF.
@@ -341,6 +392,63 @@ mod tests {
         assert!(parse_columns("A:B,x1").is_err());
         assert!(parse_columns("A..D").is_err());
         assert!(parse_columns("AA-AZ").is_err());
+    }
+
+    #[test]
+    fn parse_header_format_accepts_known_names() {
+        assert_eq!(parse_header_format("none").unwrap(), HeaderFormat::None);
+        assert_eq!(parse_header_format("excel").unwrap(), HeaderFormat::Excel);
+    }
+
+    #[test]
+    fn parse_header_format_rejects_unknown() {
+        assert!(parse_header_format("").is_err());
+        assert!(parse_header_format("Excel").is_err());
+        assert!(parse_header_format("abc").is_err());
+    }
+
+    #[test]
+    fn column_header_without_selection_uses_widest_row() {
+        let rows = vec![
+            vec!["a".to_string()],
+            vec!["1".to_string(), "2".to_string(), "3".to_string()],
+        ];
+        assert_eq!(column_header(&rows, None), vec!["A", "B", "C"]);
+        assert!(column_header(&[], None).is_empty());
+    }
+
+    #[test]
+    fn column_header_with_selection_keeps_order() {
+        assert_eq!(column_header(&[], Some(&[2, 0])), vec!["C", "A"]);
+        assert_eq!(column_header(&[], Some(&[26, 5])), vec!["AA", "F"]);
+        assert_eq!(column_header(&[], Some(&[0, 5])), vec!["A", "F"]);
+    }
+
+    #[test]
+    fn parse_row_count_accepts_digits() {
+        assert_eq!(parse_row_count("0").unwrap(), 0);
+        assert_eq!(parse_row_count("2").unwrap(), 2);
+        assert_eq!(parse_row_count("007").unwrap(), 7);
+    }
+
+    #[test]
+    fn parse_row_count_rejects_invalid() {
+        for s in ["", "a", "-1", "+1", "1:2", " 1", "1 ", "99999999999999999999999"] {
+            assert!(parse_row_count(s).is_err(), "{s:?}");
+        }
+    }
+
+    #[test]
+    fn drop_rows_skips_leading_rows() {
+        let rows = vec![
+            vec!["a".to_string()],
+            vec!["b".to_string()],
+            vec!["c".to_string()],
+        ];
+        assert_eq!(drop_rows(rows.clone(), 0), rows);
+        assert_eq!(drop_rows(rows.clone(), 1), rows[1..].to_vec());
+        assert!(drop_rows(rows.clone(), 3).is_empty());
+        assert!(drop_rows(rows, 10).is_empty());
     }
 
     #[test]
