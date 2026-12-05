@@ -13,6 +13,11 @@ Command-line tools for working with Excel documents and TSV tables.
 - `tsv-to-md` — convert a TSV file to a Markdown table on stdout, with
   per-column alignment via `-a` (e.g. `-a llrc` for left, left, right,
   center; `l` = left, `r` = right, `c` = center, `-` = default).
+- `tsv-geo` — geocode a place with Nominatim (OpenStreetMap's public
+  geocoding API) and print the results as TSV on stdout. Takes either a
+  free-form query (`q=`) as a positional argument or a structured query
+  via `--street`, `--city`, `--county`, `--state`, `--country`,
+  `--postalcode`, `--countrycode`; `-l` limits the number of results.
 
 ## Usage
 
@@ -20,4 +25,6 @@ Command-line tools for working with Excel documents and TSV tables.
 cargo run --bin xlsx -- file.xlsx -f A:D,P,Q,AA:AZ -e
 cargo run --bin xls_column_names -- 30
 cargo run --bin tsv-to-md -- table.tsv -a llrc
+cargo run --bin tsv-geo -- "Stephansdom, Wien" -l 3
+cargo run --bin tsv-geo -- --street "Stephansplatz 1" --city Wien --countrycode at
 ```

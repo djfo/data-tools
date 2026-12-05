@@ -4,6 +4,7 @@ use std::fmt;
 use std::path::Path;
 
 use calamine::{open_workbook, Reader};
+use serde::Deserialize;
 
 /// Errors produced by the conversion.
 #[derive(Debug)]
@@ -12,6 +13,8 @@ pub enum Error {
     Spreadsheet(String),
     InvalidColumn(String),
     InvalidAlignment(String),
+    Http(String),
+    Json(String),
 }
 
 impl fmt::Display for Error {
@@ -21,6 +24,8 @@ impl fmt::Display for Error {
             Error::Spreadsheet(m) => write!(f, "spreadsheet error: {m}"),
             Error::InvalidColumn(c) => write!(f, "invalid column reference: {c:?}"),
             Error::InvalidAlignment(m) => write!(f, "invalid alignment: {m}"),
+            Error::Http(m) => write!(f, "HTTP error: {m}"),
+            Error::Json(m) => write!(f, "JSON error: {m}"),
         }
     }
 }
@@ -261,6 +266,120 @@ pub fn to_markdown(rows: &[Vec<String>], alignments: &[Alignment]) -> String {
     out
 }
 
+/// A structured address query for Nominatim's `/search` endpoint.
+/// Only the fields that are set are sent as query parameters.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct StructuredQuery {
+    pub street: Option<String>,
+    pub city: Option<String>,
+    pub county: Option<String>,
+    pub state: Option<String>,
+    pub country: Option<String>,
+    pub postalcode: Option<String>,
+    pub countrycode: Option<String>,
+}
+
+impl StructuredQuery {
+    /// True when no field is set.
+    pub fn is_empty(&self) -> bool {
+        self.street.is_none()
+            && self.city.is_none()
+            && self.county.is_none()
+            && self.state.is_none()
+            && self.country.is_none()
+            && self.postalcode.is_none()
+            && self.countrycode.is_none()
+    }
+}
+
+/// A geocoding query for Nominatim's `/search` endpoint: either a free-form
+/// query (`q=`) or a structured address query.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum GeoQuery {
+    /// Free-form query, sent as `q=`.
+    FreeForm(String),
+    /// Structured address query (street, city, country, ...).
+    Structured(StructuredQuery),
+}
+
+impl GeoQuery {
+    /// The query parameters for the `/search` endpoint (without `format`
+    /// and `limit`), in a stable order. Only set fields are included.
+    pub fn params(&self) -> Vec<(&'static str, &str)> {
+        match self {
+            GeoQuery::FreeForm(q) => vec![("q", q.as_str())],
+            GeoQuery::Structured(s) => {
+                let fields: [(&'static str, &Option<String>); 7] = [
+                    ("street", &s.street),
+                    ("city", &s.city),
+                    ("county", &s.county),
+                    ("state", &s.state),
+                    ("country", &s.country),
+                    ("postalcode", &s.postalcode),
+                    ("countrycode", &s.countrycode),
+                ];
+                fields
+                    .into_iter()
+                    .filter_map(|(k, v)| v.as_ref().map(|v| (k, v.as_str())))
+                    .collect()
+            }
+        }
+    }
+}
+
+/// One result of a Nominatim `/search` call (`format=jsonv2`).
+/// `lat`/`lon` are strings in the API response; optional fields are absent
+/// for some result types.
+#[derive(Debug, Clone, Deserialize)]
+pub struct GeoResult {
+    pub lat: String,
+    pub lon: String,
+    pub display_name: String,
+    #[serde(default)]
+    pub osm_type: Option<String>,
+    #[serde(default)]
+    pub osm_id: Option<u64>,
+    #[serde(rename = "class", alias = "category", default)]
+    pub class: Option<String>,
+    #[serde(rename = "type", default)]
+    pub r#type: Option<String>,
+    #[serde(default)]
+    pub importance: Option<f64>,
+}
+
+/// Parse the JSON array returned by Nominatim's `/search` endpoint.
+pub fn parse_geo_results(body: &str) -> Result<Vec<GeoResult>, Error> {
+    serde_json::from_str(body).map_err(|e| Error::Json(e.to_string()))
+}
+
+/// The TSV header for geocoding results.
+pub const GEO_HEADER: &str =
+    "lat\tlon\tosm_type\tosm_id\tclass\ttype\timportance\tdisplay_name";
+
+/// Render geocoding results as TSV with a header row. Fields are
+/// backslash-escaped via [`escape_cell`] so each record stays on one line.
+pub fn geo_results_to_tsv(results: &[GeoResult]) -> String {
+    let opt = |v: &Option<String>| v.clone().unwrap_or_default();
+    let mut out = String::from(GEO_HEADER);
+    out.push('\n');
+    for r in results {
+        let cells = [
+            r.lat.clone(),
+            r.lon.clone(),
+            opt(&r.osm_type),
+            r.osm_id.map(|v| v.to_string()).unwrap_or_default(),
+            opt(&r.class),
+            opt(&r.r#type),
+            r.importance.map(|v| v.to_string()).unwrap_or_default(),
+            r.display_name.clone(),
+        ];
+        let escaped: Vec<String> = cells.iter().map(|c| escape_cell(c)).collect();
+        out.push_str(&escaped.join("\t"));
+        out.push('\n');
+    }
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -475,5 +594,106 @@ mod tests {
     #[test]
     fn to_markdown_empty_input_is_empty() {
         assert_eq!(to_markdown(&[], &[]), "");
+    }
+
+    #[test]
+    fn geo_query_free_form_params() {
+        let q = GeoQuery::FreeForm("Stephansdom, Wien".to_string());
+        assert_eq!(q.params(), vec![("q", "Stephansdom, Wien")]);
+    }
+
+    #[test]
+    fn geo_query_structured_params_only_set_fields() {
+        let mut s = StructuredQuery::default();
+        assert!(s.is_empty());
+        s.city = Some("Wien".to_string());
+        s.countrycode = Some("at".to_string());
+        s.street = Some("Stephansplatz 1".to_string());
+        assert!(!s.is_empty());
+        let q = GeoQuery::Structured(s);
+        assert_eq!(
+            q.params(),
+            vec![
+                ("street", "Stephansplatz 1"),
+                ("city", "Wien"),
+                ("countrycode", "at")
+            ]
+        );
+    }
+
+    #[test]
+    fn parse_geo_results_parses_jsonv2_array() {
+        let body = r#"[
+            {
+                "place_id": 235277,
+                "osm_type": "relation",
+                "osm_id": 78251,
+                "lat": "48.2083047",
+                "lon": "16.3730812",
+                "class": "place",
+                "type": "city",
+                "importance": 0.81,
+                "display_name": "Vienna, Austria"
+            },
+            {
+                "place_id": 1,
+                "lat": "48.2",
+                "lon": "16.37",
+                "display_name": "Wien"
+            }
+        ]"#;
+        let results = parse_geo_results(body).unwrap();
+        assert_eq!(results.len(), 2);
+        assert_eq!(results[0].lat, "48.2083047");
+        assert_eq!(results[0].lon, "16.3730812");
+        assert_eq!(results[0].osm_type.as_deref(), Some("relation"));
+        assert_eq!(results[0].osm_id, Some(78251));
+        assert_eq!(results[0].class.as_deref(), Some("place"));
+        assert_eq!(results[0].r#type.as_deref(), Some("city"));
+        assert_eq!(results[0].importance, Some(0.81));
+        assert_eq!(results[0].display_name, "Vienna, Austria");
+        assert_eq!(results[1].display_name, "Wien");
+        assert_eq!(results[1].osm_type, None);
+        assert_eq!(results[1].importance, None);
+    }
+
+    #[test]
+    fn parse_geo_results_accepts_legacy_category_field() {
+        let body = r#"[{"lat": "1", "lon": "2", "display_name": "x", "category": "amenity", "type": "cafe"}]"#;
+        let results = parse_geo_results(body).unwrap();
+        assert_eq!(results[0].class.as_deref(), Some("amenity"));
+    }
+
+    #[test]
+    fn parse_geo_results_rejects_invalid_json() {
+        assert!(parse_geo_results("not json").is_err());
+        assert!(parse_geo_results(r#"{"lat": "1"}"#).is_err());
+    }
+
+    #[test]
+    fn geo_results_to_tsv_renders_header_and_rows() {
+        let results = vec![GeoResult {
+            lat: "48.2083047".to_string(),
+            lon: "16.3730812".to_string(),
+            display_name: "Vienna, Wien\tAustria".to_string(),
+            osm_type: Some("relation".to_string()),
+            osm_id: Some(78251),
+            class: Some("place".to_string()),
+            r#type: Some("city".to_string()),
+            importance: Some(0.81),
+        }];
+        assert_eq!(
+            geo_results_to_tsv(&results),
+            "lat\tlon\tosm_type\tosm_id\tclass\ttype\timportance\tdisplay_name\n\
+             48.2083047\t16.3730812\trelation\t78251\tplace\tcity\t0.81\tVienna, Wien\\tAustria\n"
+        );
+    }
+
+    #[test]
+    fn geo_results_to_tsv_empty_results_is_header_only() {
+        assert_eq!(
+            geo_results_to_tsv(&[]),
+            "lat\tlon\tosm_type\tosm_id\tclass\ttype\timportance\tdisplay_name\n"
+        );
     }
 }

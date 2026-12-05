@@ -260,3 +260,63 @@ fn tsv_to_md_no_arguments_shows_usage() {
     assert_eq!(out.status.code(), Some(2));
     assert!(String::from_utf8(out.stderr).unwrap().contains("Usage:"));
 }
+
+#[test]
+fn tsv_geo_no_arguments_shows_usage() {
+    let out = Command::new(env!("CARGO_BIN_EXE_tsv-geo")).output().unwrap();
+    assert_eq!(out.status.code(), Some(2));
+    assert!(String::from_utf8(out.stderr).unwrap().contains("Usage:"));
+}
+
+#[test]
+fn tsv_geo_rejects_free_form_plus_structured() {
+    let out = Command::new(env!("CARGO_BIN_EXE_tsv-geo"))
+        .args(["Wien", "--city", "Berlin"])
+        .output()
+        .unwrap();
+    assert_eq!(out.status.code(), Some(2));
+    assert!(String::from_utf8(out.stderr)
+        .unwrap()
+        .contains("cannot combine"));
+}
+
+#[test]
+fn tsv_geo_rejects_unknown_option() {
+    let out = Command::new(env!("CARGO_BIN_EXE_tsv-geo"))
+        .args(["--bogus"])
+        .output()
+        .unwrap();
+    assert_eq!(out.status.code(), Some(2));
+    assert!(String::from_utf8(out.stderr).unwrap().contains("unknown option"));
+}
+
+#[test]
+fn tsv_geo_rejects_invalid_limit() {
+    let out = Command::new(env!("CARGO_BIN_EXE_tsv-geo"))
+        .args(["Wien", "-l", "abc"])
+        .output()
+        .unwrap();
+    assert_eq!(out.status.code(), Some(2));
+}
+
+#[test]
+fn tsv_geo_rejects_missing_option_value() {
+    let out = Command::new(env!("CARGO_BIN_EXE_tsv-geo"))
+        .args(["--city"])
+        .output()
+        .unwrap();
+    assert_eq!(out.status.code(), Some(2));
+    assert!(String::from_utf8(out.stderr)
+        .unwrap()
+        .contains("missing value for --city"));
+}
+
+#[test]
+fn tsv_geo_help_exits_zero() {
+    let out = Command::new(env!("CARGO_BIN_EXE_tsv-geo"))
+        .arg("--help")
+        .output()
+        .unwrap();
+    assert!(out.status.success());
+    assert!(String::from_utf8(out.stdout).unwrap().contains("Usage:"));
+}

@@ -5,6 +5,9 @@ edition = "2021"
 
 [dependencies]
 calamine = "0.26"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+ureq = "3"
 
 [[bin]]
 name = "xlsx"
@@ -13,3 +16,7 @@ path = "src/main.rs"
 [[bin]]
 name = "tsv-to-md"
 path = "src/bin/tsv_to_md.rs"
+
+[[bin]]
+name = "tsv-geo"
+path = "src/bin/tsv_geo.rs"
