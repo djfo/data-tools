@@ -1,2 +1,3 @@
 scope	description
 xlsx	Excel document processing (reading, conversion)
+geo	Geocoding via the Nominatim API (OpenStreetMap)

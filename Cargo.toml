@@ -1,10 +1,18 @@
+[workspace]
+members = ["core", "tsv-lib", "excel-lib", "geo-lib", "md-lib"]
+
 [package]
 name = "data"
 version = "0.1.0"
 edition = "2021"
 
 [dependencies]
-calamine = "0.26"
+core = { path = "core" }
+tsv-lib = { path = "tsv-lib" }
+excel-lib = { path = "excel-lib" }
+geo-lib = { path = "geo-lib" }
+md-lib = { path = "md-lib" }
+ureq = "3"
 
 [[bin]]
 name = "xlsx"
@@ -13,3 +21,11 @@ path = "src/main.rs"
 [[bin]]
 name = "tsv-to-md"
 path = "src/bin/tsv_to_md.rs"
+
+[[bin]]
+name = "tsv-geo"
+path = "src/bin/tsv_geo.rs"
+
+[[bin]]
+name = "tsv-select"
+path = "src/bin/tsv_select.rs"
