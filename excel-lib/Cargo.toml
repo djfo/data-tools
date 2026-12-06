@@ -4,5 +4,5 @@ version = "0.1.0"
 edition = "2021"
 
 [dependencies]
-util = { path = "../util" }
+core = { path = "../core" }
 calamine = "0.26"

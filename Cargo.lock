@@ -82,6 +82,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "core"
+version = "0.1.0"
+
+[[package]]
 name = "core_detect"
 version = "1.0.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -106,12 +110,12 @@ checksum = "a31eee39dddec8330830986fcd7625edb5a24ec90ea038215273bbc3adb08ac6"
 name = "data"
 version = "0.1.0"
 dependencies = [
+ "core",
  "excel-lib",
  "geo-lib",
  "md-lib",
  "tsv-lib",
  "ureq",
- "util",
 ]
 
 [[package]]
@@ -161,7 +165,7 @@ name = "excel-lib"
 version = "0.1.0"
 dependencies = [
  "calamine",
- "util",
+ "core",
 ]
 
 [[package]]
@@ -185,10 +189,10 @@ dependencies = [
 name = "geo-lib"
 version = "0.1.0"
 dependencies = [
+ "core",
  "serde",
  "serde_json",
  "tsv-lib",
- "util",
 ]
 
 [[package]]
@@ -256,7 +260,7 @@ checksum = "5d15f86d12da44cd8d4ec3c73984537eb7f4cadcb9776a575a0a8a05ca11005c"
 name = "md-lib"
 version = "0.1.0"
 dependencies = [
- "util",
+ "core",
 ]
 
 [[package]]
@@ -484,7 +488,7 @@ dependencies = [
 name = "tsv-lib"
 version = "0.1.0"
 dependencies = [
- "util",
+ "core",
 ]
 
 [[package]]
@@ -533,10 +537,6 @@ name = "utf8-zero"
 version = "0.8.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "b8c0a043c9540bae7c578c88f91dda8bd82e59ae27c21baca69c8b191aaf5a6e"
-
-[[package]]
-name = "util"
-version = "0.1.0"
 
 [[package]]
 name = "wasi"

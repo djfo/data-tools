@@ -1,6 +1,6 @@
 //! Markdown table rendering: per-column alignment and cell escaping.
 
-use util::Error;
+use core::Error;
 
 /// Column alignment in a Markdown table.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

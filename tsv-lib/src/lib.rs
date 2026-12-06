@@ -4,7 +4,7 @@
 use std::io::Read;
 use std::path::Path;
 
-use util::{Error, NonEmpty};
+use core::{Error, NonEmpty};
 
 /// Backslash-escape a field so it contains no raw backslash, tab, CR or LF.
 pub fn escape_cell(cell: &str) -> String {

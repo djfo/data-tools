@@ -4,7 +4,7 @@
 use std::path::Path;
 
 use calamine::{open_workbook, Reader};
-use util::{Error, NonEmpty};
+use core::{Error, NonEmpty};
 
 /// Convert an Excel column reference ("A", "b", "AA") to a zero-based index.
 pub fn column_index(reference: &str) -> Option<usize> {

@@ -4,7 +4,7 @@
 
 use serde::Deserialize;
 use tsv_lib::{escape_cell, ColumnRef, Table};
-use util::{Error, NonEmpty};
+use core::{Error, NonEmpty};
 
 /// A structured address query for Nominatim's `/search` endpoint.
 /// Only the fields that are set are sent as query parameters.
