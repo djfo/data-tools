@@ -1,12 +1,16 @@
+[workspace]
+members = ["util", "tsv-lib", "excel-lib", "geo-lib"]
+
 [package]
 name = "data"
 version = "0.1.0"
 edition = "2021"
 
 [dependencies]
-calamine = "0.26"
-serde = { version = "1", features = ["derive"] }
-serde_json = "1"
+util = { path = "util" }
+tsv-lib = { path = "tsv-lib" }
+excel-lib = { path = "excel-lib" }
+geo-lib = { path = "geo-lib" }
 ureq = "3"
 
 [[bin]]

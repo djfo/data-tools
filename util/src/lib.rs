@@ -1,6 +1,40 @@
-//! Small shared utilities.
+//! General-purpose helpers shared by the `data` tool libraries.
 
-use crate::Error;
+use std::fmt;
+
+/// Errors produced by the tools and libraries.
+#[derive(Debug)]
+pub enum Error {
+    Io(std::io::Error),
+    Spreadsheet(String),
+    InvalidColumn(String),
+    InvalidAlignment(String),
+    Http(String),
+    Json(String),
+    EmptyList(String),
+}
+
+impl fmt::Display for Error {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Error::Io(e) => write!(f, "I/O error: {e}"),
+            Error::Spreadsheet(m) => write!(f, "spreadsheet error: {m}"),
+            Error::InvalidColumn(c) => write!(f, "invalid column reference: {c:?}"),
+            Error::InvalidAlignment(m) => write!(f, "invalid alignment: {m}"),
+            Error::Http(m) => write!(f, "HTTP error: {m}"),
+            Error::Json(m) => write!(f, "JSON error: {m}"),
+            Error::EmptyList(m) => write!(f, "{m}"),
+        }
+    }
+}
+
+impl std::error::Error for Error {}
+
+impl From<std::io::Error> for Error {
+    fn from(e: std::io::Error) -> Self {
+        Error::Io(e)
+    }
+}
 
 /// A vector with at least one element.
 #[derive(Debug, Clone, PartialEq, Eq)]

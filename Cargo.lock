@@ -106,10 +106,11 @@ checksum = "a31eee39dddec8330830986fcd7625edb5a24ec90ea038215273bbc3adb08ac6"
 name = "data"
 version = "0.1.0"
 dependencies = [
- "calamine",
- "serde",
- "serde_json",
+ "excel-lib",
+ "geo-lib",
+ "tsv-lib",
  "ureq",
+ "util",
 ]
 
 [[package]]
@@ -155,6 +156,14 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "00d174d5400e5e8fd687ad1049e2f578285fa914201b1af7e8b112a4546bd826"
 
 [[package]]
+name = "excel-lib"
+version = "0.1.0"
+dependencies = [
+ "calamine",
+ "util",
+]
+
+[[package]]
 name = "find-msvc-tools"
 version = "0.1.17"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -169,6 +178,16 @@ dependencies = [
  "crc32fast",
  "miniz_oxide",
  "zlib-rs",
+]
+
+[[package]]
+name = "geo-lib"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "tsv-lib",
+ "util",
 ]
 
 [[package]]
@@ -454,6 +473,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "tsv-lib"
+version = "0.1.0"
+dependencies = [
+ "util",
+]
+
+[[package]]
 name = "unicode-ident"
 version = "1.0.27"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -499,6 +525,10 @@ name = "utf8-zero"
 version = "0.8.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "b8c0a043c9540bae7c578c88f91dda8bd82e59ae27c21baca69c8b191aaf5a6e"
+
+[[package]]
+name = "util"
+version = "0.1.0"
 
 [[package]]
 name = "wasi"
