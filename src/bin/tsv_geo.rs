@@ -4,7 +4,7 @@ use std::process::ExitCode;
 
 use data::{
     geo_augmented_line, geo_results_to_tsv, parse_geo_results, to_tsv_line, ColumnMapping,
-    ColumnRef, Error, GeoColumn, GeoQuery, GeoResult, StructuredQuery, Table,
+    ColumnRef, Error, GeoColumn, GeoQuery, GeoResult, NonEmpty, StructuredQuery, Table,
     GEO_DEFAULT_COLUMNS,
 };
 
@@ -79,7 +79,7 @@ struct Options {
     input: Option<String>,
     mapping: ColumnMapping,
     escape: bool,
-    columns: Vec<GeoColumn>,
+    columns: NonEmpty<GeoColumn>,
     query: Option<GeoQuery>,
     limit: Option<usize>,
     base_url: String,
@@ -106,7 +106,7 @@ fn parse_args() -> Result<Options, ExitCode> {
     let mut input: Option<String> = None;
     let mut mapping = ColumnMapping::default();
     let mut escape = false;
-    let mut columns: Option<Vec<GeoColumn>> = None;
+    let mut columns: Option<NonEmpty<GeoColumn>> = None;
     let mut limit: Option<usize> = None;
     let mut base_url: Option<String> = None;
     let mut args = std::env::args().skip(1);
@@ -233,15 +233,18 @@ fn parse_args() -> Result<Options, ExitCode> {
         input,
         mapping,
         escape,
-        columns: columns.unwrap_or_else(|| GEO_DEFAULT_COLUMNS.to_vec()),
+        columns: columns.unwrap_or_else(|| NonEmpty {
+            head: GEO_DEFAULT_COLUMNS[0],
+            tail: GEO_DEFAULT_COLUMNS[1..].to_vec(),
+        }),
         query,
         limit,
         base_url: base_url.unwrap_or_else(|| DEFAULT_BASE_URL.to_string()),
     })
 }
 
-/// Parse a comma-separated list of [`GeoColumn`] names.
-fn parse_columns_spec(spec: &str) -> Result<Vec<GeoColumn>, ExitCode> {
+/// Parse a comma-separated list of [`GeoColumn`] names; must not be empty.
+fn parse_columns_spec(spec: &str) -> Result<NonEmpty<GeoColumn>, ExitCode> {
     let mut columns = Vec::new();
     for name in spec.split(',').map(str::trim).filter(|s| !s.is_empty()) {
         match GeoColumn::parse(name) {
@@ -253,11 +256,10 @@ fn parse_columns_spec(spec: &str) -> Result<Vec<GeoColumn>, ExitCode> {
             }
         }
     }
-    if columns.is_empty() {
+    NonEmpty::new(columns).map_err(|_| {
         eprintln!("empty column list: {spec:?}\n{USAGE}");
-        return Err(ExitCode::from(2));
-    }
-    Ok(columns)
+        ExitCode::from(2)
+    })
 }
 
 fn run(options: &Options) -> Result<bool, Error> {
@@ -308,7 +310,7 @@ fn run_batch(options: &Options, input: &str) -> Result<bool, Error> {
         );
     }
     let mut out = std::io::stdout().lock();
-    let mut header = table.header.clone();
+    let mut header = table.header.to_vec();
     header.extend(options.columns.iter().map(|c| c.name().to_string()));
     out.write_all(to_tsv_line(&header, None, options.escape).as_bytes())?;
     let mut failed = false;

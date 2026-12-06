@@ -67,7 +67,7 @@ fn main() -> ExitCode {
 
 fn run(file: &str, fields: Option<&str>, escape: bool) -> Result<(), Error> {
     let columns = match fields {
-        Some(spec) => Some(parse_columns(spec)?),
+        Some(spec) => Some(parse_columns(spec)?.to_vec()),
         None => None,
     };
     let rows = read_first_sheet(Path::new(file))?;

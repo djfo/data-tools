@@ -16,6 +16,7 @@ pub enum Error {
     InvalidAlignment(String),
     Http(String),
     Json(String),
+    EmptyList(String),
 }
 
 impl fmt::Display for Error {
@@ -27,7 +28,51 @@ impl fmt::Display for Error {
             Error::InvalidAlignment(m) => write!(f, "invalid alignment: {m}"),
             Error::Http(m) => write!(f, "HTTP error: {m}"),
             Error::Json(m) => write!(f, "JSON error: {m}"),
+            Error::EmptyList(m) => write!(f, "{m}"),
         }
+    }
+}
+
+/// A vector with at least one element.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct NonEmpty<T> {
+    pub head: T,
+    pub tail: Vec<T>,
+}
+
+impl<T> NonEmpty<T> {
+    /// Wrap a vector, failing with [`Error::EmptyList`] when it is empty.
+    pub fn new(v: Vec<T>) -> Result<Self, Error> {
+        let mut iter = v.into_iter();
+        match iter.next() {
+            Some(head) => Ok(NonEmpty {
+                head,
+                tail: iter.collect(),
+            }),
+            None => Err(Error::EmptyList("list must not be empty".to_string())),
+        }
+    }
+
+    /// Iterate over all elements, head first.
+    pub fn iter(&self) -> impl Iterator<Item = &T> {
+        std::iter::once(&self.head).chain(&self.tail)
+    }
+
+    /// The number of elements; always at least 1.
+    pub fn len(&self) -> usize {
+        1 + self.tail.len()
+    }
+
+    /// Always `false`; a [`NonEmpty`] has at least one element.
+    pub fn is_empty(&self) -> bool {
+        false
+    }
+}
+
+impl<T: Clone> NonEmpty<T> {
+    /// All elements as a vector, head first.
+    pub fn to_vec(&self) -> Vec<T> {
+        self.iter().cloned().collect()
     }
 }
 
@@ -89,12 +134,13 @@ fn parse_column_item(item: &str) -> Result<Vec<usize>, Error> {
 
 /// Parse a comma-separated list of Excel column references and ranges
 /// (e.g. "A:D,P,Q,AA:AZ") into zero-based indices, in the given order.
-pub fn parse_columns(spec: &str) -> Result<Vec<usize>, Error> {
+/// The list must contain at least one column.
+pub fn parse_columns(spec: &str) -> Result<NonEmpty<usize>, Error> {
     let mut columns = Vec::new();
     for item in spec.split(',').map(str::trim).filter(|s| !s.is_empty()) {
         columns.extend(parse_column_item(item)?);
     }
-    Ok(columns)
+    NonEmpty::new(columns).map_err(|_| Error::EmptyList(format!("empty column list: {spec:?}")))
 }
 
 /// Read the first worksheet of the Excel document at `path` as a grid of strings.
@@ -222,29 +268,34 @@ fn split_line(line: &str, unescape: bool) -> Vec<String> {
 /// A TSV table with a header row.
 #[derive(Debug, Clone)]
 pub struct Table {
-    pub header: Vec<String>,
+    pub header: NonEmpty<String>,
     pub rows: Vec<Vec<String>>,
 }
 
 impl Table {
-    /// Parse TSV text; the first line is the header row. When `unescape`
-    /// is set, fields are unescaped via [`unescape_cell`], so output of
-    /// `xlsx -e` is consumable. Short rows are kept as-is.
-    pub fn parse(content: &str, unescape: bool) -> Self {
+    /// Parse TSV text; the first line is the header row, which must contain
+    /// at least one column. When `unescape` is set, fields are unescaped
+    /// via [`unescape_cell`], so output of `xlsx -e` is consumable. Short
+    /// rows are kept as-is.
+    pub fn parse(content: &str, unescape: bool) -> Result<Self, Error> {
         let mut lines = content.lines();
-        let header = lines
-            .next()
-            .map(|line| split_line(line, unescape))
-            .unwrap_or_default();
+        let header = match lines.next() {
+            Some(line) => split_line(line, unescape),
+            None => {
+                return Err(Error::EmptyList("TSV input has no header row".to_string()));
+            }
+        };
+        let header = NonEmpty::new(header)
+            .map_err(|_| Error::EmptyList("TSV header row is empty".to_string()))?;
         let rows = lines.map(|line| split_line(line, unescape)).collect();
-        Table { header, rows }
+        Ok(Table { header, rows })
     }
 
     /// Read and parse a TSV file from `path`; see [`Table::parse`].
     pub fn read(path: &Path, unescape: bool) -> Result<Self, Error> {
         let mut content = String::new();
         std::fs::File::open(path)?.read_to_string(&mut content)?;
-        Ok(Self::parse(&content, unescape))
+        Self::parse(&content, unescape)
     }
 
     /// Header names that occur more than once, in header order. Lookups
@@ -252,13 +303,13 @@ impl Table {
     pub fn duplicate_headers(&self) -> Vec<String> {
         let mut seen = std::collections::HashSet::new();
         let mut duplicated = std::collections::HashSet::new();
-        for name in &self.header {
+        for name in self.header.iter() {
             if !seen.insert(name) {
                 duplicated.insert(name);
             }
         }
         let mut result: Vec<String> = Vec::new();
-        for name in &self.header {
+        for name in self.header.iter() {
             if duplicated.contains(name) && !result.contains(name) {
                 result.push(name.clone());
             }
@@ -640,7 +691,7 @@ pub fn geo_augmented_line(
     status: &str,
     error: &str,
     result: Option<&GeoResult>,
-    columns: &[GeoColumn],
+    columns: &NonEmpty<GeoColumn>,
     escape: bool,
 ) -> String {
     let mut cells: Vec<String> = input.to_vec();
@@ -766,28 +817,41 @@ mod tests {
     }
 
     #[test]
+    fn nonempty_wraps_only_non_empty_vectors() {
+        assert!(NonEmpty::new(Vec::<usize>::new()).is_err());
+        let ne = NonEmpty::new(vec![1, 2, 3]).unwrap();
+        assert_eq!(ne.head, 1);
+        assert_eq!(ne.tail, vec![2, 3]);
+        assert_eq!(ne.len(), 3);
+        assert_eq!(ne.iter().copied().collect::<Vec<_>>(), vec![1, 2, 3]);
+        assert_eq!(ne.to_vec(), vec![1, 2, 3]);
+    }
+
+    #[test]
     fn parse_columns_splits_and_trims() {
-        assert_eq!(parse_columns("A, C ,e").unwrap(), vec![0, 2, 4]);
+        assert_eq!(parse_columns("A, C ,e").unwrap().to_vec(), vec![0, 2, 4]);
         assert!(parse_columns("A,,B").is_ok());
         assert!(parse_columns("A,x1").is_err());
+        assert!(parse_columns("").is_err());
+        assert!(parse_columns(" , ,").is_err());
     }
 
     #[test]
     fn parse_columns_expands_colon_range() {
-        assert_eq!(parse_columns("A:D").unwrap(), vec![0, 1, 2, 3]);
-        assert_eq!(parse_columns("B:C").unwrap(), vec![1, 2]);
-        assert_eq!(parse_columns("Y:AA").unwrap(), vec![24, 25, 26]);
-        assert_eq!(parse_columns("AA:AZ").unwrap(), (26..=51).collect::<Vec<_>>());
-        assert_eq!(parse_columns("A:A").unwrap(), vec![0]);
+        assert_eq!(parse_columns("A:D").unwrap().to_vec(), vec![0, 1, 2, 3]);
+        assert_eq!(parse_columns("B:C").unwrap().to_vec(), vec![1, 2]);
+        assert_eq!(parse_columns("Y:AA").unwrap().to_vec(), vec![24, 25, 26]);
+        assert_eq!(parse_columns("AA:AZ").unwrap().to_vec(), (26..=51).collect::<Vec<_>>());
+        assert_eq!(parse_columns("A:A").unwrap().to_vec(), vec![0]);
     }
 
     #[test]
     fn parse_columns_mixes_ranges_and_names() {
         assert_eq!(
-            parse_columns("A:D,P,Q,AA:AZ").unwrap(),
+            parse_columns("A:D,P,Q,AA:AZ").unwrap().to_vec(),
             [vec![0, 1, 2, 3], vec![15, 16], (26..=51).collect::<Vec<_>>()].concat()
         );
-        assert_eq!(parse_columns("C,A:B").unwrap(), vec![2, 0, 1]);
+        assert_eq!(parse_columns("C,A:B").unwrap().to_vec(), vec![2, 0, 1]);
     }
 
     #[test]
@@ -1066,46 +1130,44 @@ mod tests {
 
     #[test]
     fn table_parse_splits_header_and_rows() {
-        let t = Table::parse("street\tcity\nStephansplatz 1\tWien\n", false);
-        assert_eq!(t.header, vec!["street", "city"]);
+        let t = Table::parse("street\tcity\nStephansplatz 1\tWien\n", false).unwrap();
+        assert_eq!(t.header.to_vec(), vec!["street", "city"]);
         assert_eq!(t.rows, vec![vec!["Stephansplatz 1", "Wien"]]);
         assert_eq!(t.rows().count(), 1);
     }
 
     #[test]
     fn table_parse_unescapes_fields_when_asked() {
-        let t = Table::parse("name\tnote\na\\tb\tx\\ny\n", true);
+        let t = Table::parse("name\tnote\na\\tb\tx\\ny\n", true).unwrap();
         assert_eq!(t.rows[0], vec!["a\tb", "x\ny"]);
-        let raw = Table::parse("a\\tb\n", false);
-        assert_eq!(raw.header, vec!["a\\tb"]);
+        let raw = Table::parse("a\\tb\n", false).unwrap();
+        assert_eq!(raw.header.to_vec(), vec!["a\\tb"]);
     }
 
     #[test]
     fn table_parse_handles_crlf_and_empty_input() {
-        let t = Table::parse("a\tb\r\n1\t2\r\n", false);
-        assert_eq!(t.header, vec!["a", "b"]);
+        let t = Table::parse("a\tb\r\n1\t2\r\n", false).unwrap();
+        assert_eq!(t.header.to_vec(), vec!["a", "b"]);
         assert_eq!(t.rows, vec![vec!["1", "2"]]);
-        let empty = Table::parse("", false);
-        assert!(empty.header.is_empty());
-        assert!(empty.rows.is_empty());
+        assert!(Table::parse("", false).is_err());
     }
 
     #[test]
     fn table_resolve_by_name_and_index() {
-        let t = Table::parse("street\tcity\tzip\n", false);
+        let t = Table::parse("street\tcity\tzip\n", false).unwrap();
         assert_eq!(t.resolve(&ColumnRef::parse("city")).unwrap(), 1);
         assert_eq!(t.resolve(&ColumnRef::parse("2")).unwrap(), 2);
     }
 
     #[test]
     fn table_resolve_first_occurrence_wins_on_duplicate_names() {
-        let t = Table::parse("city\tcity\nA\tB\n", false);
+        let t = Table::parse("city\tcity\nA\tB\n", false).unwrap();
         assert_eq!(t.resolve(&ColumnRef::parse("city")).unwrap(), 0);
     }
 
     #[test]
     fn table_resolve_rejects_unknown_name_and_out_of_range_index() {
-        let t = Table::parse("a\tb\n", false);
+        let t = Table::parse("a\tb\n", false).unwrap();
         assert!(t.resolve(&ColumnRef::parse("c")).is_err());
         assert!(t.resolve(&ColumnRef::parse("2")).is_err());
         assert!(t.resolve(&ColumnRef::parse("99")).is_err());
@@ -1113,7 +1175,7 @@ mod tests {
 
     #[test]
     fn table_cell_reads_missing_cells_in_ragged_rows_as_empty() {
-        let t = Table::parse("a\tb\tc\n1\n", false);
+        let t = Table::parse("a\tb\tc\n1\n", false).unwrap();
         assert_eq!(t.cell(0, &ColumnRef::parse("a")).unwrap(), "1");
         assert_eq!(t.cell(0, &ColumnRef::parse("c")).unwrap(), "");
         assert_eq!(t.row(1), None);
@@ -1121,7 +1183,7 @@ mod tests {
 
     #[test]
     fn table_rows_iterates_with_indices() {
-        let t = Table::parse("a\n1\n2\n3\n", false);
+        let t = Table::parse("a\n1\n2\n3\n", false).unwrap();
         let collected: Vec<(usize, &[String])> = t.rows().collect();
         assert_eq!(collected.len(), 3);
         assert_eq!(collected[2], (2, &["3".to_string()][..]));
@@ -1129,9 +1191,9 @@ mod tests {
 
     #[test]
     fn table_duplicate_headers_reports_each_once_in_order() {
-        let t = Table::parse("b\ta\tb\ta\tc\n", false);
+        let t = Table::parse("b\ta\tb\ta\tc\n", false).unwrap();
         assert_eq!(t.duplicate_headers(), vec!["b", "a"]);
-        let t = Table::parse("a\tb\tc\n", false);
+        let t = Table::parse("a\tb\tc\n", false).unwrap();
         assert!(t.duplicate_headers().is_empty());
     }
 
@@ -1180,7 +1242,7 @@ mod tests {
 
     #[test]
     fn column_mapping_builds_structured_query_from_row() {
-        let t = Table::parse("street\tcity\tcc\nStephansplatz 1\tWien\tat\n", false);
+        let t = Table::parse("street\tcity\tcc\nStephansplatz 1\tWien\tat\n", false).unwrap();
         let m = ColumnMapping {
             street: Some(ColumnRef::parse("street")),
             city: Some(ColumnRef::parse("city")),
@@ -1201,7 +1263,7 @@ mod tests {
 
     #[test]
     fn column_mapping_empty_cells_become_unset_fields() {
-        let t = Table::parse("street\tcity\n\tWien\n", false);
+        let t = Table::parse("street\tcity\n\tWien\n", false).unwrap();
         let m = ColumnMapping {
             street: Some(ColumnRef::parse("street")),
             city: Some(ColumnRef::parse("city")),
@@ -1218,7 +1280,7 @@ mod tests {
 
     #[test]
     fn column_mapping_q_takes_precedence() {
-        let t = Table::parse("q\tcity\n Stephansdom \tWien\n", false);
+        let t = Table::parse("q\tcity\n Stephansdom \tWien\n", false).unwrap();
         let m = ColumnMapping {
             q: Some(ColumnRef::parse("q")),
             city: Some(ColumnRef::parse("city")),
@@ -1232,7 +1294,7 @@ mod tests {
 
     #[test]
     fn column_mapping_all_empty_row_yields_empty_structured_query() {
-        let t = Table::parse("street\tcity\n\t\n", false);
+        let t = Table::parse("street\tcity\n\t\n", false).unwrap();
         let m = ColumnMapping {
             street: Some(ColumnRef::parse("street")),
             city: Some(ColumnRef::parse("city")),
@@ -1278,41 +1340,50 @@ mod tests {
         }
     }
 
+    fn nonempty<T>(v: Vec<T>) -> NonEmpty<T> {
+        NonEmpty::new(v).unwrap()
+    }
+
     #[test]
     fn geo_augmented_line_appends_selected_columns() {
         let input = vec!["Stephansplatz 1".to_string(), "Wien".to_string()];
-        let line = geo_augmented_line(
-            &input,
-            "ok",
-            "",
-            Some(&sample_result()),
-            &[GeoColumn::Status, GeoColumn::Lat, GeoColumn::DisplayName],
-            false,
-        );
+        let columns = nonempty(vec![
+            GeoColumn::Status,
+            GeoColumn::Lat,
+            GeoColumn::DisplayName,
+        ]);
+        let line = geo_augmented_line(&input, "ok", "", Some(&sample_result()), &columns, false);
         assert_eq!(line, "Stephansplatz 1\tWien\tok\t48.2\tWien, Österreich\n");
     }
 
     #[test]
     fn geo_augmented_line_error_row_leaves_result_columns_empty() {
         let input = vec!["x".to_string()];
-        let columns = [GeoColumn::Status, GeoColumn::Error, GeoColumn::Lat, GeoColumn::Lon];
+        let columns = nonempty(vec![
+            GeoColumn::Status,
+            GeoColumn::Error,
+            GeoColumn::Lat,
+            GeoColumn::Lon,
+        ]);
         let line = geo_augmented_line(&input, "error", "HTTP error: 429", None, &columns, false);
         assert_eq!(line, "x\terror\tHTTP error: 429\t\t\n");
         // With the default columns (no `error`), the message is not in-band.
-        let line = geo_augmented_line(&input, "error", "HTTP error: 429", None, GEO_DEFAULT_COLUMNS, false);
+        let defaults = nonempty(GEO_DEFAULT_COLUMNS.to_vec());
+        let line = geo_augmented_line(&input, "error", "HTTP error: 429", None, &defaults, false);
         assert_eq!(line, "x\terror\t\t\n");
     }
 
     #[test]
     fn geo_augmented_line_escapes_when_asked() {
         let input = vec!["a\tb".to_string()];
-        let line = geo_augmented_line(&input, "ok", "", Some(&sample_result()), &[GeoColumn::Status, GeoColumn::Lat], true);
+        let columns = nonempty(vec![GeoColumn::Status, GeoColumn::Lat]);
+        let line = geo_augmented_line(&input, "ok", "", Some(&sample_result()), &columns, true);
         assert_eq!(line, "a\\tb\tok\t48.2\n");
     }
 
     #[test]
     fn column_mapping_unknown_column_is_error() {
-        let t = Table::parse("a\n1\n", false);
+        let t = Table::parse("a\n1\n", false).unwrap();
         let m = ColumnMapping {
             city: Some(ColumnRef::parse("nope")),
             ..ColumnMapping::default()

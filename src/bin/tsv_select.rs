@@ -2,7 +2,7 @@ use std::io::Write;
 use std::path::Path;
 use std::process::ExitCode;
 
-use data::{to_tsv_line, ColumnRef, Error, Table};
+use data::{to_tsv_line, ColumnRef, Error, NonEmpty, Table};
 
 const USAGE: &str = "Usage: tsv-select <file.tsv> [-f COL,COL,...] [-e]
 
@@ -22,7 +22,7 @@ Options:
 
 struct Options {
     file: String,
-    fields: Option<Vec<ColumnRef>>,
+    fields: Option<NonEmpty<ColumnRef>>,
     escape: bool,
 }
 
@@ -85,11 +85,10 @@ fn parse_args() -> Result<Options, ExitCode> {
                 .filter(|s| !s.is_empty())
                 .map(ColumnRef::parse)
                 .collect();
-            if refs.is_empty() {
+            Some(NonEmpty::new(refs).map_err(|_| {
                 eprintln!("empty column list: {spec:?}\n{USAGE}");
-                return Err(ExitCode::from(2));
-            }
-            Some(refs)
+                ExitCode::from(2)
+            })?)
         }
         None => None,
     };
@@ -117,7 +116,7 @@ fn run(options: &Options) -> Result<(), Error> {
             Some(
                 refs.iter()
                     .map(|r| table.resolve(r))
-                    .collect::<Result<_, _>>()?,
+                    .collect::<Result<Vec<_>, _>>()?,
             )
         }
         None => None,
@@ -127,7 +126,7 @@ fn run(options: &Options) -> Result<(), Error> {
         out.write_all(to_tsv_line(row, columns.as_deref(), options.escape).as_bytes())?;
         Ok(())
     };
-    write_row(&table.header)?;
+    write_row(&table.header.to_vec())?;
     for row in &table.rows {
         write_row(row)?;
     }
