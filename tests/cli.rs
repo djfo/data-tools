@@ -263,7 +263,9 @@ fn tsv_to_md_no_arguments_shows_usage() {
 
 #[test]
 fn tsv_geo_no_arguments_shows_usage() {
-    let out = Command::new(env!("CARGO_BIN_EXE_tsv-geo")).output().unwrap();
+    let out = Command::new(env!("CARGO_BIN_EXE_tsv-geo"))
+        .output()
+        .unwrap();
     assert_eq!(out.status.code(), Some(2));
     assert!(String::from_utf8(out.stderr).unwrap().contains("Usage:"));
 }
@@ -287,7 +289,9 @@ fn tsv_geo_rejects_unknown_option() {
         .output()
         .unwrap();
     assert_eq!(out.status.code(), Some(2));
-    assert!(String::from_utf8(out.stderr).unwrap().contains("unknown option"));
+    assert!(String::from_utf8(out.stderr)
+        .unwrap()
+        .contains("unknown option"));
 }
 
 #[test]
@@ -382,11 +386,20 @@ fn tsv_geo_columns_flag_without_input_fails() {
 #[test]
 fn tsv_geo_rejects_unknown_output_column() {
     let out = Command::new(env!("CARGO_BIN_EXE_tsv-geo"))
-        .args(["--input", "addresses.tsv", "--q-col", "q", "-c", "status,bogus"])
+        .args([
+            "--input",
+            "addresses.tsv",
+            "--q-col",
+            "q",
+            "-c",
+            "status,bogus",
+        ])
         .output()
         .unwrap();
     assert_eq!(out.status.code(), Some(2));
-    assert!(String::from_utf8(out.stderr).unwrap().contains("unknown column"));
+    assert!(String::from_utf8(out.stderr)
+        .unwrap()
+        .contains("unknown column"));
 }
 
 fn escaped_fixture() -> &'static str {
@@ -439,10 +452,7 @@ fn tsv_select_accepts_joined_fields_flag() {
         .output()
         .unwrap();
     assert!(out.status.success());
-    assert_eq!(
-        String::from_utf8(out.stdout).unwrap(),
-        "Age\n34\n28\n"
-    );
+    assert_eq!(String::from_utf8(out.stdout).unwrap(), "Age\n34\n28\n");
 }
 
 #[test]

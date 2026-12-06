@@ -285,10 +285,7 @@ mod tests {
             ColumnRef::parse("city"),
             ColumnRef::Name("city".to_string())
         );
-        assert_eq!(
-            ColumnRef::parse("1a"),
-            ColumnRef::Name("1a".to_string())
-        );
+        assert_eq!(ColumnRef::parse("1a"), ColumnRef::Name("1a".to_string()));
     }
 
     #[test]

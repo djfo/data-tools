@@ -2,9 +2,9 @@
 //! query building, result parsing and TSV rendering, plus the mapping
 //! from TSV table rows to queries.
 
+use core::{Error, NonEmpty};
 use serde::Deserialize;
 use tsv_lib::{escape_cell, ColumnRef, Table};
-use core::{Error, NonEmpty};
 
 /// A structured address query for Nominatim's `/search` endpoint.
 /// Only the fields that are set are sent as query parameters.
@@ -93,8 +93,7 @@ pub fn parse_geo_results(body: &str) -> Result<Vec<GeoResult>, Error> {
 }
 
 /// The TSV header for geocoding results.
-pub const GEO_HEADER: &str =
-    "lat\tlon\tosm_type\tosm_id\tclass\ttype\timportance\tdisplay_name";
+pub const GEO_HEADER: &str = "lat\tlon\tosm_type\tosm_id\tclass\ttype\timportance\tdisplay_name";
 
 /// A column that can be appended to input rows in batch mode: the outcome
 /// (`status`, `error`) or a field of the Nominatim result.
@@ -169,16 +168,13 @@ impl GeoColumn {
                 .and_then(|r| r.importance)
                 .map(|v| v.to_string())
                 .unwrap_or_default(),
-            GeoColumn::DisplayName => result
-                .map(|r| r.display_name.clone())
-                .unwrap_or_default(),
+            GeoColumn::DisplayName => result.map(|r| r.display_name.clone()).unwrap_or_default(),
         }
     }
 }
 
 /// Columns appended to each input row by default in batch mode.
-pub const GEO_DEFAULT_COLUMNS: &[GeoColumn] =
-    &[GeoColumn::Status, GeoColumn::Lat, GeoColumn::Lon];
+pub const GEO_DEFAULT_COLUMNS: &[GeoColumn] = &[GeoColumn::Status, GeoColumn::Lat, GeoColumn::Lon];
 
 /// Render one geocoding result as a TSV line (with trailing newline).
 /// When `row` is given, it is prepended as the first column (the zero-based
@@ -283,7 +279,11 @@ impl ColumnMapping {
                 None => Ok(None),
                 Some(c) => {
                     let v = table.cell(row, c)?;
-                    Ok(if v.is_empty() { None } else { Some(v.to_string()) })
+                    Ok(if v.is_empty() {
+                        None
+                    } else {
+                        Some(v.to_string())
+                    })
                 }
             }
         };
@@ -437,7 +437,10 @@ mod tests {
     fn geo_column_parse_and_name_roundtrip() {
         assert_eq!(GeoColumn::parse("status"), Some(GeoColumn::Status));
         assert_eq!(GeoColumn::parse("osm_type"), Some(GeoColumn::OsmType));
-        assert_eq!(GeoColumn::parse("display_name"), Some(GeoColumn::DisplayName));
+        assert_eq!(
+            GeoColumn::parse("display_name"),
+            Some(GeoColumn::DisplayName)
+        );
         assert_eq!(GeoColumn::parse("bogus"), None);
         for c in GeoColumn::all() {
             assert_eq!(GeoColumn::parse(c.name()), Some(*c));

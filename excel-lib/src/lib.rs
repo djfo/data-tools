@@ -147,7 +147,12 @@ mod tests {
     fn parse_columns_mixes_ranges_and_names() {
         assert_eq!(
             parse_columns("A:D,P,Q,AA:AZ").unwrap().to_vec(),
-            [vec![0, 1, 2, 3], vec![15, 16], (26..=51).collect::<Vec<_>>()].concat()
+            [
+                vec![0, 1, 2, 3],
+                vec![15, 16],
+                (26..=51).collect::<Vec<_>>()
+            ]
+            .concat()
         );
         assert_eq!(parse_columns("C,A:B").unwrap().to_vec(), vec![2, 0, 1]);
     }

@@ -251,7 +251,10 @@ fn parse_columns_spec(spec: &str) -> Result<NonEmpty<GeoColumn>, ExitCode> {
             Some(c) => columns.push(c),
             None => {
                 let valid: Vec<&str> = GeoColumn::all().iter().map(|c| c.name()).collect();
-                eprintln!("unknown column: {name:?} (valid: {})\n{USAGE}", valid.join(", "));
+                eprintln!(
+                    "unknown column: {name:?} (valid: {})\n{USAGE}",
+                    valid.join(", ")
+                );
                 return Err(ExitCode::from(2));
             }
         }
@@ -316,7 +319,10 @@ fn run_batch(options: &Options, input: &str) -> Result<bool, Error> {
     let mut failed = false;
     let mut requests = 0usize;
     for (i, row) in table.rows() {
-        let mut write_row = |status: &str, error: &str, result: Option<&GeoResult>| -> Result<(), Error> {
+        let mut write_row = |status: &str,
+                             error: &str,
+                             result: Option<&GeoResult>|
+         -> Result<(), Error> {
             out.write_all(
                 geo_augmented_line(row, status, error, result, &options.columns, options.escape)
                     .as_bytes(),
