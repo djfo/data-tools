@@ -108,6 +108,7 @@ version = "0.1.0"
 dependencies = [
  "excel-lib",
  "geo-lib",
+ "md-lib",
  "tsv-lib",
  "ureq",
  "util",
@@ -250,6 +251,13 @@ name = "log"
 version = "0.4.35"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "5d15f86d12da44cd8d4ec3c73984537eb7f4cadcb9776a575a0a8a05ca11005c"
+
+[[package]]
+name = "md-lib"
+version = "0.1.0"
+dependencies = [
+ "util",
+]
 
 [[package]]
 name = "memchr"

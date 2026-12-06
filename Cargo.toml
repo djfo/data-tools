@@ -1,5 +1,5 @@
 [workspace]
-members = ["util", "tsv-lib", "excel-lib", "geo-lib"]
+members = ["util", "tsv-lib", "excel-lib", "geo-lib", "md-lib"]
 
 [package]
 name = "data"
@@ -11,6 +11,7 @@ util = { path = "util" }
 tsv-lib = { path = "tsv-lib" }
 excel-lib = { path = "excel-lib" }
 geo-lib = { path = "geo-lib" }
+md-lib = { path = "md-lib" }
 ureq = "3"
 
 [[bin]]
