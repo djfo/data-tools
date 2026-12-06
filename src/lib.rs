@@ -510,6 +510,12 @@ pub fn parse_geo_results(body: &str) -> Result<Vec<GeoResult>, Error> {
 pub const GEO_HEADER: &str =
     "lat\tlon\tosm_type\tosm_id\tclass\ttype\timportance\tdisplay_name";
 
+/// The TSV header for batch-mode geocoding results: the zero-based input
+/// row index, a status (`ok`, `error` or `skipped`) and an error message
+/// precede the result fields.
+pub const GEO_BATCH_HEADER: &str =
+    "row\tstatus\terror\tlat\tlon\tosm_type\tosm_id\tclass\ttype\timportance\tdisplay_name";
+
 /// Render one geocoding result as a TSV line (with trailing newline).
 /// When `row` is given, it is prepended as the first column (the zero-based
 /// data row of the input table in batch mode). Fields are backslash-escaped
@@ -544,6 +550,23 @@ pub fn geo_results_to_tsv(results: &[GeoResult]) -> String {
     for r in results {
         out.push_str(&geo_result_line(r, None));
     }
+    out
+}
+
+/// Render a successful batch-mode result as a TSV line: `row`, `ok` and an
+/// empty error column, followed by the result fields.
+pub fn geo_batch_result_line(r: &GeoResult, row: usize) -> String {
+    format!("{row}\tok\t\t{}", geo_result_line(r, None))
+}
+
+/// Render a failed or skipped batch-mode row as a TSV line; the geocoding
+/// result fields are left empty.
+pub fn geo_status_line(row: usize, status: &str, error: &str) -> String {
+    let nfields = GEO_HEADER.split('\t').count();
+    let mut cells = vec![row.to_string(), escape_cell(status), escape_cell(error)];
+    cells.extend(std::iter::repeat_n(String::new(), nfields));
+    let mut out = cells.join("\t");
+    out.push('\n');
     out
 }
 
@@ -1128,6 +1151,43 @@ mod tests {
             other => panic!("expected structured query, got {other:?}"),
         }
         assert!(ColumnMapping::default().is_empty());
+    }
+
+    #[test]
+    fn geo_batch_header_extends_geo_header() {
+        assert!(GEO_BATCH_HEADER.starts_with("row\tstatus\terror\t"));
+        assert!(GEO_BATCH_HEADER.ends_with(GEO_HEADER));
+        assert_eq!(GEO_BATCH_HEADER.split('\t').count(), 11);
+    }
+
+    #[test]
+    fn geo_batch_result_line_marks_row_ok() {
+        let r = GeoResult {
+            lat: "48.2".to_string(),
+            lon: "16.37".to_string(),
+            display_name: "Wien".to_string(),
+            osm_type: None,
+            osm_id: None,
+            class: None,
+            r#type: None,
+            importance: None,
+        };
+        assert_eq!(
+            geo_batch_result_line(&r, 7),
+            "7\tok\t\t48.2\t16.37\t\t\t\t\t\tWien\n"
+        );
+    }
+
+    #[test]
+    fn geo_status_line_leaves_result_fields_empty() {
+        assert_eq!(
+            geo_status_line(3, "error", "HTTP error: 429"),
+            "3\terror\tHTTP error: 429\t\t\t\t\t\t\t\t\n"
+        );
+        assert_eq!(
+            geo_status_line(4, "skipped", "no query fields set"),
+            "4\tskipped\tno query fields set\t\t\t\t\t\t\t\t\n"
+        );
     }
 
     #[test]

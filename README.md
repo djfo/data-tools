@@ -21,8 +21,9 @@ Command-line tools for working with Excel documents and TSV tables.
   Batch mode geocodes one address per row of a TSV file:
   `tsv-geo --input addresses.tsv --street-col street --city-col City
   --countrycode-col 6` (column selectors are zero-based indexes or
-  header names); results are prefixed with the input row index and
-  requests are spaced to respect Nominatim's rate limit.
+  header names); each result row carries the input row index plus a
+  `status` (`ok`/`error`/`skipped`) and `error` column, and requests are
+  spaced to respect Nominatim's rate limit.
 - `tsv-select` — print a TSV file to stdout line by line, optionally
   keeping only selected columns via `-f` (zero-based indexes or header
   names, e.g. `-f 2,0` or `-f City,Name`); `-e` decodes escaped input

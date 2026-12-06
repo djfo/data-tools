@@ -3,8 +3,9 @@ use std::path::Path;
 use std::process::ExitCode;
 
 use data::{
-    geo_result_line, geo_results_to_tsv, parse_geo_results, ColumnMapping, ColumnRef, Error,
-    GeoQuery, GeoResult, StructuredQuery, Table, GEO_HEADER,
+    geo_batch_result_line, geo_results_to_tsv, geo_status_line, parse_geo_results,
+    ColumnMapping, ColumnRef, Error, GeoQuery, GeoResult, StructuredQuery, Table,
+    GEO_BATCH_HEADER,
 };
 
 const DEFAULT_BASE_URL: &str = "https://nominatim.openstreetmap.org/search";
@@ -62,9 +63,10 @@ Options:
                         (default: https://nominatim.openstreetmap.org/search)
   -h, --help            show this help
 
-All --option forms also accept --option=value. In batch mode, results are
-prefixed with the zero-based input row index and requests are spaced 1.1s
-apart to respect the rate limit of the public Nominatim instance.
+All --option forms also accept --option=value. In batch mode, each output
+row carries the zero-based input row index plus a status column (ok, error
+or skipped) with an error message, and requests are spaced 1.1s apart to
+respect the rate limit of the public Nominatim instance.
 ";
 
 struct Options {
@@ -266,7 +268,7 @@ fn run_batch(options: &Options, input: &str) -> Result<bool, Error> {
         );
     }
     let mut out = std::io::stdout().lock();
-    out.write_all(format!("row\t{GEO_HEADER}\n").as_bytes())?;
+    out.write_all(format!("{GEO_BATCH_HEADER}\n").as_bytes())?;
     let mut failed = false;
     let mut requests = 0usize;
     for (i, _row) in table.rows() {
@@ -274,12 +276,14 @@ fn run_batch(options: &Options, input: &str) -> Result<bool, Error> {
             Ok(q) => q,
             Err(e) => {
                 eprintln!("tsv-geo: warning: row {i}: {e}");
+                out.write_all(geo_status_line(i, "error", &e.to_string()).as_bytes())?;
                 failed = true;
                 continue;
             }
         };
         if matches!(&query, GeoQuery::Structured(s) if s.is_empty()) {
             eprintln!("tsv-geo: warning: row {i}: no query fields set, skipped");
+            out.write_all(geo_status_line(i, "skipped", "no query fields set").as_bytes())?;
             continue;
         }
         if requests > 0 {
@@ -289,11 +293,12 @@ fn run_batch(options: &Options, input: &str) -> Result<bool, Error> {
         match search(&options.base_url, &query, options.limit) {
             Ok(results) => {
                 for r in &results {
-                    out.write_all(geo_result_line(r, Some(i)).as_bytes())?;
+                    out.write_all(geo_batch_result_line(r, i).as_bytes())?;
                 }
             }
             Err(e) => {
                 eprintln!("tsv-geo: warning: row {i}: {e}");
+                out.write_all(geo_status_line(i, "error", &e.to_string()).as_bytes())?;
                 failed = true;
             }
         }
