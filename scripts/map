@@ -1,0 +1,3 @@
+#!/bin/sh
+pushd tsv-map
+python3 -m http.server
