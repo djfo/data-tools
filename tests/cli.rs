@@ -367,6 +367,28 @@ fn tsv_geo_input_missing_file_fails_before_any_request() {
     assert!(String::from_utf8(out.stderr).unwrap().contains("tsv-geo:"));
 }
 
+#[test]
+fn tsv_geo_columns_flag_without_input_fails() {
+    let out = Command::new(env!("CARGO_BIN_EXE_tsv-geo"))
+        .args(["Wien", "-c", "status,lat"])
+        .output()
+        .unwrap();
+    assert_eq!(out.status.code(), Some(2));
+    assert!(String::from_utf8(out.stderr)
+        .unwrap()
+        .contains("requires --input"));
+}
+
+#[test]
+fn tsv_geo_rejects_unknown_output_column() {
+    let out = Command::new(env!("CARGO_BIN_EXE_tsv-geo"))
+        .args(["--input", "addresses.tsv", "--q-col", "q", "-c", "status,bogus"])
+        .output()
+        .unwrap();
+    assert_eq!(out.status.code(), Some(2));
+    assert!(String::from_utf8(out.stderr).unwrap().contains("unknown column"));
+}
+
 fn escaped_fixture() -> &'static str {
     concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/escaped.tsv")
 }

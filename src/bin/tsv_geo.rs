@@ -3,9 +3,9 @@ use std::path::Path;
 use std::process::ExitCode;
 
 use data::{
-    geo_batch_result_line, geo_results_to_tsv, geo_status_line, parse_geo_results,
-    ColumnMapping, ColumnRef, Error, GeoQuery, GeoResult, StructuredQuery, Table,
-    GEO_BATCH_HEADER,
+    geo_augmented_line, geo_results_to_tsv, parse_geo_results, to_tsv_line, ColumnMapping,
+    ColumnRef, Error, GeoColumn, GeoQuery, GeoResult, StructuredQuery, Table,
+    GEO_DEFAULT_COLUMNS,
 };
 
 const DEFAULT_BASE_URL: &str = "https://nominatim.openstreetmap.org/search";
@@ -57,22 +57,29 @@ Options:
   --postalcode <S>      postal code (single query)
   --countrycode <S>     ISO 3166-1alpha2 country code, e.g. at, de (single query)
   -e, --escape          in batch mode, decode escaped input fields (as
-                        produced by `xlsx -e`)
-  -l, --limit <N>       maximum number of results per query (default: 10)
+                        produced by `xlsx -e`) and re-escape the output
+  -c, --columns <LIST>  in batch mode, comma-separated columns to append
+                        to each input row (default: status,lat,lon);
+                        valid names: status, error, lat, lon, osm_type,
+                        osm_id, class, type, importance, display_name
+  -l, --limit <N>       maximum number of results (single query only;
+                        default: 10)
       --base-url <URL>  search endpoint
                         (default: https://nominatim.openstreetmap.org/search)
   -h, --help            show this help
 
-All --option forms also accept --option=value. In batch mode, each output
-row carries the zero-based input row index plus a status column (ok, error
-or skipped) with an error message, and requests are spaced 1.1s apart to
-respect the rate limit of the public Nominatim instance.
+All --option forms also accept --option=value. In batch mode the input rows
+are augmented with the selected columns (one output row per input row,
+using the top result; status is ok, error or skipped), and requests are
+spaced 1.1s apart to respect the rate limit of the public Nominatim
+instance.
 ";
 
 struct Options {
     input: Option<String>,
     mapping: ColumnMapping,
     escape: bool,
+    columns: Vec<GeoColumn>,
     query: Option<GeoQuery>,
     limit: Option<usize>,
     base_url: String,
@@ -99,6 +106,7 @@ fn parse_args() -> Result<Options, ExitCode> {
     let mut input: Option<String> = None;
     let mut mapping = ColumnMapping::default();
     let mut escape = false;
+    let mut columns: Option<Vec<GeoColumn>> = None;
     let mut limit: Option<usize> = None;
     let mut base_url: Option<String> = None;
     let mut args = std::env::args().skip(1);
@@ -129,6 +137,13 @@ fn parse_args() -> Result<Options, ExitCode> {
                 return Err(ExitCode::SUCCESS);
             }
             "-e" | "--escape" => escape = true,
+            "-c" | "--columns" => {
+                let v = value("--columns")?;
+                columns = Some(parse_columns_spec(&v)?);
+            }
+            s if s.starts_with("-c") && s.len() > 2 => {
+                columns = Some(parse_columns_spec(&s[2..])?);
+            }
             "--input" => input = Some(value("--input")?),
             "--q-col" => column("--q-col", &mut mapping.q)?,
             "--street-col" => column("--street-col", &mut mapping.street)?,
@@ -196,6 +211,10 @@ fn parse_args() -> Result<Options, ExitCode> {
             eprintln!("column selectors (--q-col, --street-col, ...) require --input\n{USAGE}");
             return Err(ExitCode::from(2));
         }
+        if columns.is_some() {
+            eprintln!("-c/--columns requires --input\n{USAGE}");
+            return Err(ExitCode::from(2));
+        }
         if let Some(q) = free_form {
             if !structured.is_empty() {
                 eprintln!("cannot combine a free-form query with structured options\n{USAGE}");
@@ -214,10 +233,31 @@ fn parse_args() -> Result<Options, ExitCode> {
         input,
         mapping,
         escape,
+        columns: columns.unwrap_or_else(|| GEO_DEFAULT_COLUMNS.to_vec()),
         query,
         limit,
         base_url: base_url.unwrap_or_else(|| DEFAULT_BASE_URL.to_string()),
     })
+}
+
+/// Parse a comma-separated list of [`GeoColumn`] names.
+fn parse_columns_spec(spec: &str) -> Result<Vec<GeoColumn>, ExitCode> {
+    let mut columns = Vec::new();
+    for name in spec.split(',').map(str::trim).filter(|s| !s.is_empty()) {
+        match GeoColumn::parse(name) {
+            Some(c) => columns.push(c),
+            None => {
+                let valid: Vec<&str> = GeoColumn::all().iter().map(|c| c.name()).collect();
+                eprintln!("unknown column: {name:?} (valid: {})\n{USAGE}", valid.join(", "));
+                return Err(ExitCode::from(2));
+            }
+        }
+    }
+    if columns.is_empty() {
+        eprintln!("empty column list: {spec:?}\n{USAGE}");
+        return Err(ExitCode::from(2));
+    }
+    Ok(columns)
 }
 
 fn run(options: &Options) -> Result<bool, Error> {
@@ -268,37 +308,43 @@ fn run_batch(options: &Options, input: &str) -> Result<bool, Error> {
         );
     }
     let mut out = std::io::stdout().lock();
-    out.write_all(format!("{GEO_BATCH_HEADER}\n").as_bytes())?;
+    let mut header = table.header.clone();
+    header.extend(options.columns.iter().map(|c| c.name().to_string()));
+    out.write_all(to_tsv_line(&header, None, options.escape).as_bytes())?;
     let mut failed = false;
     let mut requests = 0usize;
-    for (i, _row) in table.rows() {
+    for (i, row) in table.rows() {
+        let mut write_row = |status: &str, error: &str, result: Option<&GeoResult>| -> Result<(), Error> {
+            out.write_all(
+                geo_augmented_line(row, status, error, result, &options.columns, options.escape)
+                    .as_bytes(),
+            )?;
+            Ok(())
+        };
         let query = match options.mapping.query(&table, i) {
             Ok(q) => q,
             Err(e) => {
                 eprintln!("tsv-geo: warning: row {i}: {e}");
-                out.write_all(geo_status_line(i, "error", &e.to_string()).as_bytes())?;
+                write_row("error", &e.to_string(), None)?;
                 failed = true;
                 continue;
             }
         };
         if matches!(&query, GeoQuery::Structured(s) if s.is_empty()) {
             eprintln!("tsv-geo: warning: row {i}: no query fields set, skipped");
-            out.write_all(geo_status_line(i, "skipped", "no query fields set").as_bytes())?;
+            write_row("skipped", "no query fields set", None)?;
             continue;
         }
         if requests > 0 {
             std::thread::sleep(BATCH_DELAY);
         }
         requests += 1;
-        match search(&options.base_url, &query, options.limit) {
-            Ok(results) => {
-                for r in &results {
-                    out.write_all(geo_batch_result_line(r, i).as_bytes())?;
-                }
-            }
+        // Batch mode augments each input row once, using the top result.
+        match search(&options.base_url, &query, Some(1)) {
+            Ok(results) => write_row("ok", "", results.first())?,
             Err(e) => {
                 eprintln!("tsv-geo: warning: row {i}: {e}");
-                out.write_all(geo_status_line(i, "error", &e.to_string()).as_bytes())?;
+                write_row("error", &e.to_string(), None)?;
                 failed = true;
             }
         }

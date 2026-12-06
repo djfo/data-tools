@@ -510,11 +510,89 @@ pub fn parse_geo_results(body: &str) -> Result<Vec<GeoResult>, Error> {
 pub const GEO_HEADER: &str =
     "lat\tlon\tosm_type\tosm_id\tclass\ttype\timportance\tdisplay_name";
 
-/// The TSV header for batch-mode geocoding results: the zero-based input
-/// row index, a status (`ok`, `error` or `skipped`) and an error message
-/// precede the result fields.
-pub const GEO_BATCH_HEADER: &str =
-    "row\tstatus\terror\tlat\tlon\tosm_type\tosm_id\tclass\ttype\timportance\tdisplay_name";
+/// A column that can be appended to input rows in batch mode: the outcome
+/// (`status`, `error`) or a field of the Nominatim result.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum GeoColumn {
+    Status,
+    Error,
+    Lat,
+    Lon,
+    OsmType,
+    OsmId,
+    Class,
+    Type,
+    Importance,
+    DisplayName,
+}
+
+impl GeoColumn {
+    /// All selectable columns, in a stable order.
+    pub fn all() -> &'static [GeoColumn] {
+        &[
+            GeoColumn::Status,
+            GeoColumn::Error,
+            GeoColumn::Lat,
+            GeoColumn::Lon,
+            GeoColumn::OsmType,
+            GeoColumn::OsmId,
+            GeoColumn::Class,
+            GeoColumn::Type,
+            GeoColumn::Importance,
+            GeoColumn::DisplayName,
+        ]
+    }
+
+    /// Parse a column name (as returned by [`GeoColumn::name`]).
+    pub fn parse(name: &str) -> Option<GeoColumn> {
+        Self::all().iter().copied().find(|c| c.name() == name)
+    }
+
+    /// The column's header name.
+    pub fn name(self) -> &'static str {
+        match self {
+            GeoColumn::Status => "status",
+            GeoColumn::Error => "error",
+            GeoColumn::Lat => "lat",
+            GeoColumn::Lon => "lon",
+            GeoColumn::OsmType => "osm_type",
+            GeoColumn::OsmId => "osm_id",
+            GeoColumn::Class => "class",
+            GeoColumn::Type => "type",
+            GeoColumn::Importance => "importance",
+            GeoColumn::DisplayName => "display_name",
+        }
+    }
+
+    /// The cell value in an augmented row; result fields are empty when
+    /// `result` is None (error or skipped rows).
+    fn cell(self, status: &str, error: &str, result: Option<&GeoResult>) -> String {
+        match self {
+            GeoColumn::Status => status.to_string(),
+            GeoColumn::Error => error.to_string(),
+            GeoColumn::Lat => result.map(|r| r.lat.clone()).unwrap_or_default(),
+            GeoColumn::Lon => result.map(|r| r.lon.clone()).unwrap_or_default(),
+            GeoColumn::OsmType => result.and_then(|r| r.osm_type.clone()).unwrap_or_default(),
+            GeoColumn::OsmId => result
+                .and_then(|r| r.osm_id)
+                .map(|v| v.to_string())
+                .unwrap_or_default(),
+            GeoColumn::Class => result.and_then(|r| r.class.clone()).unwrap_or_default(),
+            GeoColumn::Type => result.and_then(|r| r.r#type.clone()).unwrap_or_default(),
+            GeoColumn::Importance => result
+                .and_then(|r| r.importance)
+                .map(|v| v.to_string())
+                .unwrap_or_default(),
+            GeoColumn::DisplayName => result
+                .map(|r| r.display_name.clone())
+                .unwrap_or_default(),
+        }
+    }
+}
+
+/// Columns appended to each input row by default in batch mode.
+pub const GEO_DEFAULT_COLUMNS: &[GeoColumn] =
+    &[GeoColumn::Status, GeoColumn::Lat, GeoColumn::Lon];
 
 /// Render one geocoding result as a TSV line (with trailing newline).
 /// When `row` is given, it is prepended as the first column (the zero-based
@@ -553,19 +631,33 @@ pub fn geo_results_to_tsv(results: &[GeoResult]) -> String {
     out
 }
 
-/// Render a successful batch-mode result as a TSV line: `row`, `ok` and an
-/// empty error column, followed by the result fields.
-pub fn geo_batch_result_line(r: &GeoResult, row: usize) -> String {
-    format!("{row}\tok\t\t{}", geo_result_line(r, None))
-}
-
-/// Render a failed or skipped batch-mode row as a TSV line; the geocoding
-/// result fields are left empty.
-pub fn geo_status_line(row: usize, status: &str, error: &str) -> String {
-    let nfields = GEO_HEADER.split('\t').count();
-    let mut cells = vec![row.to_string(), escape_cell(status), escape_cell(error)];
-    cells.extend(std::iter::repeat_n(String::new(), nfields));
-    let mut out = cells.join("\t");
+/// Render one augmented batch row as a TSV line: the input fields followed
+/// by the selected columns. On error or skipped rows `result` is None and
+/// the result columns are empty. Fields are backslash-escaped via
+/// [`escape_cell`] when `escape` is set.
+pub fn geo_augmented_line(
+    input: &[String],
+    status: &str,
+    error: &str,
+    result: Option<&GeoResult>,
+    columns: &[GeoColumn],
+    escape: bool,
+) -> String {
+    let mut cells: Vec<String> = input.to_vec();
+    cells.extend(columns.iter().map(|c| c.cell(status, error, result)));
+    let mut out = String::new();
+    let mut first = true;
+    for cell in &cells {
+        if !first {
+            out.push('\t');
+        }
+        first = false;
+        if escape {
+            out.push_str(&escape_cell(cell));
+        } else {
+            out.push_str(cell);
+        }
+    }
     out.push('\n');
     out
 }
@@ -1154,40 +1246,68 @@ mod tests {
     }
 
     #[test]
-    fn geo_batch_header_extends_geo_header() {
-        assert!(GEO_BATCH_HEADER.starts_with("row\tstatus\terror\t"));
-        assert!(GEO_BATCH_HEADER.ends_with(GEO_HEADER));
-        assert_eq!(GEO_BATCH_HEADER.split('\t').count(), 11);
+    fn geo_column_parse_and_name_roundtrip() {
+        assert_eq!(GeoColumn::parse("status"), Some(GeoColumn::Status));
+        assert_eq!(GeoColumn::parse("osm_type"), Some(GeoColumn::OsmType));
+        assert_eq!(GeoColumn::parse("display_name"), Some(GeoColumn::DisplayName));
+        assert_eq!(GeoColumn::parse("bogus"), None);
+        for c in GeoColumn::all() {
+            assert_eq!(GeoColumn::parse(c.name()), Some(*c));
+        }
+        assert_eq!(GeoColumn::all().len(), 10);
     }
 
     #[test]
-    fn geo_batch_result_line_marks_row_ok() {
-        let r = GeoResult {
+    fn geo_default_columns_are_status_lat_lon() {
+        assert_eq!(
+            GEO_DEFAULT_COLUMNS,
+            &[GeoColumn::Status, GeoColumn::Lat, GeoColumn::Lon]
+        );
+    }
+
+    fn sample_result() -> GeoResult {
+        GeoResult {
             lat: "48.2".to_string(),
             lon: "16.37".to_string(),
-            display_name: "Wien".to_string(),
-            osm_type: None,
-            osm_id: None,
-            class: None,
-            r#type: None,
-            importance: None,
-        };
-        assert_eq!(
-            geo_batch_result_line(&r, 7),
-            "7\tok\t\t48.2\t16.37\t\t\t\t\t\tWien\n"
-        );
+            display_name: "Wien, Österreich".to_string(),
+            osm_type: Some("relation".to_string()),
+            osm_id: Some(78251),
+            class: Some("place".to_string()),
+            r#type: Some("city".to_string()),
+            importance: Some(0.8),
+        }
     }
 
     #[test]
-    fn geo_status_line_leaves_result_fields_empty() {
-        assert_eq!(
-            geo_status_line(3, "error", "HTTP error: 429"),
-            "3\terror\tHTTP error: 429\t\t\t\t\t\t\t\t\n"
+    fn geo_augmented_line_appends_selected_columns() {
+        let input = vec!["Stephansplatz 1".to_string(), "Wien".to_string()];
+        let line = geo_augmented_line(
+            &input,
+            "ok",
+            "",
+            Some(&sample_result()),
+            &[GeoColumn::Status, GeoColumn::Lat, GeoColumn::DisplayName],
+            false,
         );
-        assert_eq!(
-            geo_status_line(4, "skipped", "no query fields set"),
-            "4\tskipped\tno query fields set\t\t\t\t\t\t\t\t\n"
-        );
+        assert_eq!(line, "Stephansplatz 1\tWien\tok\t48.2\tWien, Österreich\n");
+    }
+
+    #[test]
+    fn geo_augmented_line_error_row_leaves_result_columns_empty() {
+        let input = vec!["x".to_string()];
+        let columns = [GeoColumn::Status, GeoColumn::Error, GeoColumn::Lat, GeoColumn::Lon];
+        let line = geo_augmented_line(&input, "error", "HTTP error: 429", None, &columns, false);
+        assert_eq!(line, "x\terror\tHTTP error: 429\t\t\n");
+        // With the default columns (no `error`), the message is not in-band.
+        let line = geo_augmented_line(&input, "error", "HTTP error: 429", None, GEO_DEFAULT_COLUMNS, false);
+        assert_eq!(line, "x\terror\t\t\n");
+    }
+
+    #[test]
+    fn geo_augmented_line_escapes_when_asked() {
+        let input = vec!["a\tb".to_string()];
+        let line = geo_augmented_line(&input, "ok", "", Some(&sample_result()), &[GeoColumn::Status, GeoColumn::Lat], true);
+        assert_eq!(line, "a\\tb\tok\t48.2\n");
     }
 
     #[test]
