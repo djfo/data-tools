@@ -1,0 +1,81 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>TSV Map</title>
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css" />
+    <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+    <button id="menu-toggle" class="control-btn menu-btn" title="Toggle Controls">
+        <i class="fas fa-bars"></i>
+    </button>
+
+    <div id="control-panel" class="control-panel">
+        <div class="panel-section">
+            <h2>Data Input</h2>
+            <div class="input-tabs">
+                <button id="tab-upload" class="tab-btn active" data-tab="upload">Upload</button>
+                <button id="tab-text" class="tab-btn" data-tab="text">Text</button>
+            </div>
+            
+            <div id="upload-tab" class="tab-content active">
+                <input type="file" id="file-upload" accept=".tsv,.txt,.csv" />
+                <label for="file-upload" class="file-upload-label">
+                    <i class="fas fa-upload"></i> Choose TSV File
+                </label>
+            </div>
+            
+            <div id="text-tab" class="tab-content">
+                <textarea 
+                    id="tsv-text" 
+                    placeholder="Paste TSV data here (first row = headers)..."
+                    rows="6"
+                ></textarea>
+            </div>
+        </div>
+
+        <div class="panel-section">
+            <h2>Tile Layer</h2>
+            <select id="layer-selector" class="form-control">
+                <option value="basemap">basemap.at (Standard)</option>
+                <option value="grau">basemap.at (Grau)</option>
+                <option value="overlays">basemap.at (Overlays)</option>
+                <option value="highdpi">basemap.at (High DPI)</option>
+                <option value="orthofoto">basemap.at (Orthofoto)</option>
+            </select>
+        </div>
+
+        <div class="panel-section">
+            <h2>Preview</h2>
+            <div id="preview-container">
+                <p id="preview-empty" class="preview-empty">No data loaded. Upload a TSV file or paste TSV text.</p>
+                <div id="preview-table-container" class="hidden">
+                    <p id="coords-info" class="coords-info"></p>
+                    <div id="preview-table"></div>
+                </div>
+            </div>
+        </div>
+
+        <div class="panel-actions">
+            <button id="clear-btn" class="btn btn-secondary">
+                <i class="fas fa-trash"></i> Clear All
+            </button>
+            <button id="fit-btn" class="btn btn-primary">
+                <i class="fas fa-search-minus"></i> Zoom to Fit
+            </button>
+        </div>
+    </div>
+
+    <div id="map"></div>
+
+    <div id="status-bar" class="status-bar">
+        <span id="status-text"></span>
+    </div>
+
+    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+    <script src="app.js"></script>
+</body>
+</html>
