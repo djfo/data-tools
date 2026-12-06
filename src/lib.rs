@@ -510,28 +510,99 @@ pub fn parse_geo_results(body: &str) -> Result<Vec<GeoResult>, Error> {
 pub const GEO_HEADER: &str =
     "lat\tlon\tosm_type\tosm_id\tclass\ttype\timportance\tdisplay_name";
 
+/// Render one geocoding result as a TSV line (with trailing newline).
+/// When `row` is given, it is prepended as the first column (the zero-based
+/// data row of the input table in batch mode). Fields are backslash-escaped
+/// via [`escape_cell`] so each record stays on one line.
+pub fn geo_result_line(r: &GeoResult, row: Option<usize>) -> String {
+    let opt = |v: &Option<String>| v.clone().unwrap_or_default();
+    let mut cells = match row {
+        Some(i) => vec![i.to_string()],
+        None => Vec::new(),
+    };
+    cells.extend([
+        r.lat.clone(),
+        r.lon.clone(),
+        opt(&r.osm_type),
+        r.osm_id.map(|v| v.to_string()).unwrap_or_default(),
+        opt(&r.class),
+        opt(&r.r#type),
+        r.importance.map(|v| v.to_string()).unwrap_or_default(),
+        r.display_name.clone(),
+    ]);
+    let escaped: Vec<String> = cells.iter().map(|c| escape_cell(c)).collect();
+    let mut out = escaped.join("\t");
+    out.push('\n');
+    out
+}
+
 /// Render geocoding results as TSV with a header row. Fields are
 /// backslash-escaped via [`escape_cell`] so each record stays on one line.
 pub fn geo_results_to_tsv(results: &[GeoResult]) -> String {
-    let opt = |v: &Option<String>| v.clone().unwrap_or_default();
     let mut out = String::from(GEO_HEADER);
     out.push('\n');
     for r in results {
-        let cells = [
-            r.lat.clone(),
-            r.lon.clone(),
-            opt(&r.osm_type),
-            r.osm_id.map(|v| v.to_string()).unwrap_or_default(),
-            opt(&r.class),
-            opt(&r.r#type),
-            r.importance.map(|v| v.to_string()).unwrap_or_default(),
-            r.display_name.clone(),
-        ];
-        let escaped: Vec<String> = cells.iter().map(|c| escape_cell(c)).collect();
-        out.push_str(&escaped.join("\t"));
-        out.push('\n');
+        out.push_str(&geo_result_line(r, None));
     }
     out
+}
+
+/// Per-field column selectors mapping table rows to geocoding queries.
+#[derive(Debug, Clone, Default)]
+pub struct ColumnMapping {
+    pub q: Option<ColumnRef>,
+    pub street: Option<ColumnRef>,
+    pub city: Option<ColumnRef>,
+    pub county: Option<ColumnRef>,
+    pub state: Option<ColumnRef>,
+    pub country: Option<ColumnRef>,
+    pub postalcode: Option<ColumnRef>,
+    pub countrycode: Option<ColumnRef>,
+}
+
+impl ColumnMapping {
+    /// True when no field is mapped.
+    pub fn is_empty(&self) -> bool {
+        self.q.is_none()
+            && self.street.is_none()
+            && self.city.is_none()
+            && self.county.is_none()
+            && self.state.is_none()
+            && self.country.is_none()
+            && self.postalcode.is_none()
+            && self.countrycode.is_none()
+    }
+
+    /// Build the [`GeoQuery`] for data row `row`. Empty cells become unset
+    /// fields; a non-empty `q` cell yields a free-form query. The caller
+    /// decides how to handle a structured query whose fields are all unset.
+    pub fn query(&self, table: &Table, row: usize) -> Result<GeoQuery, Error> {
+        let field = |col: &Option<ColumnRef>| -> Result<Option<String>, Error> {
+            match col {
+                None => Ok(None),
+                Some(c) => {
+                    let v = table.cell(row, c)?;
+                    Ok(if v.is_empty() { None } else { Some(v.to_string()) })
+                }
+            }
+        };
+        if let Some(q) = &self.q {
+            let v = table.cell(row, q)?;
+            if !v.is_empty() {
+                return Ok(GeoQuery::FreeForm(v.to_string()));
+            }
+        }
+        let structured = StructuredQuery {
+            street: field(&self.street)?,
+            city: field(&self.city)?,
+            county: field(&self.county)?,
+            state: field(&self.state)?,
+            country: field(&self.country)?,
+            postalcode: field(&self.postalcode)?,
+            countrycode: field(&self.countrycode)?,
+        };
+        Ok(GeoQuery::Structured(structured))
+    }
 }
 
 #[cfg(test)]
@@ -968,5 +1039,104 @@ mod tests {
         let row = vec!["x\ny".to_string(), "a\tb".to_string()];
         assert_eq!(to_tsv_line(&row, None, true), "x\\ny\ta\\tb\n");
         assert_eq!(to_tsv_line(&row, None, false), "x\ny\ta\tb\n");
+    }
+
+    #[test]
+    fn geo_result_line_prefixes_row_index() {
+        let r = GeoResult {
+            lat: "48.2".to_string(),
+            lon: "16.37".to_string(),
+            display_name: "Wien".to_string(),
+            osm_type: Some("relation".to_string()),
+            osm_id: Some(78251),
+            class: Some("place".to_string()),
+            r#type: Some("city".to_string()),
+            importance: Some(0.8),
+        };
+        assert_eq!(
+            geo_result_line(&r, Some(3)),
+            "3\t48.2\t16.37\trelation\t78251\tplace\tcity\t0.8\tWien\n"
+        );
+        assert_eq!(
+            geo_result_line(&r, None),
+            "48.2\t16.37\trelation\t78251\tplace\tcity\t0.8\tWien\n"
+        );
+    }
+
+    #[test]
+    fn column_mapping_builds_structured_query_from_row() {
+        let t = Table::parse("street\tcity\tcc\nStephansplatz 1\tWien\tat\n", false);
+        let m = ColumnMapping {
+            street: Some(ColumnRef::parse("street")),
+            city: Some(ColumnRef::parse("city")),
+            countrycode: Some(ColumnRef::parse("2")),
+            ..ColumnMapping::default()
+        };
+        assert!(!m.is_empty());
+        assert_eq!(
+            m.query(&t, 0).unwrap(),
+            GeoQuery::Structured(StructuredQuery {
+                street: Some("Stephansplatz 1".to_string()),
+                city: Some("Wien".to_string()),
+                countrycode: Some("at".to_string()),
+                ..StructuredQuery::default()
+            })
+        );
+    }
+
+    #[test]
+    fn column_mapping_empty_cells_become_unset_fields() {
+        let t = Table::parse("street\tcity\n\tWien\n", false);
+        let m = ColumnMapping {
+            street: Some(ColumnRef::parse("street")),
+            city: Some(ColumnRef::parse("city")),
+            ..ColumnMapping::default()
+        };
+        match m.query(&t, 0).unwrap() {
+            GeoQuery::Structured(s) => {
+                assert_eq!(s.street, None);
+                assert_eq!(s.city.as_deref(), Some("Wien"));
+            }
+            other => panic!("expected structured query, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn column_mapping_q_takes_precedence() {
+        let t = Table::parse("q\tcity\n Stephansdom \tWien\n", false);
+        let m = ColumnMapping {
+            q: Some(ColumnRef::parse("q")),
+            city: Some(ColumnRef::parse("city")),
+            ..ColumnMapping::default()
+        };
+        assert_eq!(
+            m.query(&t, 0).unwrap(),
+            GeoQuery::FreeForm(" Stephansdom ".to_string())
+        );
+    }
+
+    #[test]
+    fn column_mapping_all_empty_row_yields_empty_structured_query() {
+        let t = Table::parse("street\tcity\n\t\n", false);
+        let m = ColumnMapping {
+            street: Some(ColumnRef::parse("street")),
+            city: Some(ColumnRef::parse("city")),
+            ..ColumnMapping::default()
+        };
+        match m.query(&t, 0).unwrap() {
+            GeoQuery::Structured(s) => assert!(s.is_empty()),
+            other => panic!("expected structured query, got {other:?}"),
+        }
+        assert!(ColumnMapping::default().is_empty());
+    }
+
+    #[test]
+    fn column_mapping_unknown_column_is_error() {
+        let t = Table::parse("a\n1\n", false);
+        let m = ColumnMapping {
+            city: Some(ColumnRef::parse("nope")),
+            ..ColumnMapping::default()
+        };
+        assert!(m.query(&t, 0).is_err());
     }
 }

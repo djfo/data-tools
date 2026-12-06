@@ -18,6 +18,11 @@ Command-line tools for working with Excel documents and TSV tables.
   free-form query (`q=`) as a positional argument or a structured query
   via `--street`, `--city`, `--county`, `--state`, `--country`,
   `--postalcode`, `--countrycode`; `-l` limits the number of results.
+  Batch mode geocodes one address per row of a TSV file:
+  `tsv-geo --input addresses.tsv --street-col street --city-col City
+  --countrycode-col 6` (column selectors are zero-based indexes or
+  header names); results are prefixed with the input row index and
+  requests are spaced to respect Nominatim's rate limit.
 - `tsv-select` — print a TSV file to stdout line by line, optionally
   keeping only selected columns via `-f` (zero-based indexes or header
   names, e.g. `-f 2,0` or `-f City,Name`); `-e` decodes escaped input
@@ -31,5 +36,6 @@ cargo run --bin xls_column_names -- 30
 cargo run --bin tsv-to-md -- table.tsv -a llrc
 cargo run --bin tsv-geo -- "Stephansdom, Wien" -l 3
 cargo run --bin tsv-geo -- --street "Stephansplatz 1" --city Wien --countrycode at
+cargo run --bin tsv-geo -- --input addresses.tsv --city-col City --countrycode-col cc -l 1
 cargo run --bin tsv-select -- table.tsv -f City,0
 ```

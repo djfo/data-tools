@@ -321,6 +321,52 @@ fn tsv_geo_help_exits_zero() {
     assert!(String::from_utf8(out.stdout).unwrap().contains("Usage:"));
 }
 
+#[test]
+fn tsv_geo_input_without_column_selector_fails() {
+    let out = Command::new(env!("CARGO_BIN_EXE_tsv-geo"))
+        .args(["--input", "addresses.tsv"])
+        .output()
+        .unwrap();
+    assert_eq!(out.status.code(), Some(2));
+    assert!(String::from_utf8(out.stderr)
+        .unwrap()
+        .contains("requires at least one column selector"));
+}
+
+#[test]
+fn tsv_geo_column_selector_without_input_fails() {
+    let out = Command::new(env!("CARGO_BIN_EXE_tsv-geo"))
+        .args(["--city-col", "city"])
+        .output()
+        .unwrap();
+    assert_eq!(out.status.code(), Some(2));
+    assert!(String::from_utf8(out.stderr)
+        .unwrap()
+        .contains("require --input"));
+}
+
+#[test]
+fn tsv_geo_rejects_input_plus_positional_query() {
+    let out = Command::new(env!("CARGO_BIN_EXE_tsv-geo"))
+        .args(["--input", "addresses.tsv", "--q-col", "q", "Wien"])
+        .output()
+        .unwrap();
+    assert_eq!(out.status.code(), Some(2));
+    assert!(String::from_utf8(out.stderr)
+        .unwrap()
+        .contains("cannot combine --input"));
+}
+
+#[test]
+fn tsv_geo_input_missing_file_fails_before_any_request() {
+    let out = Command::new(env!("CARGO_BIN_EXE_tsv-geo"))
+        .args(["--input", "does-not-exist.tsv", "--city-col", "city"])
+        .output()
+        .unwrap();
+    assert_eq!(out.status.code(), Some(1));
+    assert!(String::from_utf8(out.stderr).unwrap().contains("tsv-geo:"));
+}
+
 fn escaped_fixture() -> &'static str {
     concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/escaped.tsv")
 }
