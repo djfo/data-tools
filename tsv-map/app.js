@@ -345,7 +345,7 @@ function clearMarkers() {
 }
 
 function addMarkersFromData() {
-    if (!state.data || !state.latCol || !state.lngCol) {
+    if (!state.data || state.latCol === null || state.latCol === -1 || state.lngCol === null || state.lngCol === -1) {
         return;
     }
     
