@@ -18,6 +18,10 @@ Command-line tools for working with Excel documents and TSV tables.
   free-form query (`q=`) as a positional argument or a structured query
   via `--street`, `--city`, `--county`, `--state`, `--country`,
   `--postalcode`, `--countrycode`; `-l` limits the number of results.
+- `tsv-select` — print a TSV file to stdout line by line, optionally
+  keeping only selected columns via `-f` (zero-based indexes or header
+  names, e.g. `-f 2,0` or `-f City,Name`); `-e` decodes escaped input
+  (as produced by `xlsx -e`) and re-escapes the output.
 
 ## Usage
 
@@ -27,4 +31,5 @@ cargo run --bin xls_column_names -- 30
 cargo run --bin tsv-to-md -- table.tsv -a llrc
 cargo run --bin tsv-geo -- "Stephansdom, Wien" -l 3
 cargo run --bin tsv-geo -- --street "Stephansplatz 1" --city Wien --countrycode at
+cargo run --bin tsv-select -- table.tsv -f City,0
 ```

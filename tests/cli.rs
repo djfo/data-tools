@@ -320,3 +320,122 @@ fn tsv_geo_help_exits_zero() {
     assert!(out.status.success());
     assert!(String::from_utf8(out.stdout).unwrap().contains("Usage:"));
 }
+
+fn escaped_fixture() -> &'static str {
+    concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/escaped.tsv")
+}
+
+#[test]
+fn tsv_select_without_fields_passes_file_through() {
+    let out = Command::new(env!("CARGO_BIN_EXE_tsv-select"))
+        .arg(tsv_fixture())
+        .output()
+        .unwrap();
+    assert!(out.status.success());
+    assert_eq!(
+        String::from_utf8(out.stdout).unwrap(),
+        "Name\tAge\tScore\tCity\nAnna\t34\t91.5\tWien\nBob\t28\t77\tBerlin\n"
+    );
+}
+
+#[test]
+fn tsv_select_fields_by_index_reorders_columns() {
+    let out = Command::new(env!("CARGO_BIN_EXE_tsv-select"))
+        .args([tsv_fixture(), "-f", "2,0"])
+        .output()
+        .unwrap();
+    assert!(out.status.success());
+    assert_eq!(
+        String::from_utf8(out.stdout).unwrap(),
+        "Score\tName\n91.5\tAnna\n77\tBob\n"
+    );
+}
+
+#[test]
+fn tsv_select_fields_by_name() {
+    let out = Command::new(env!("CARGO_BIN_EXE_tsv-select"))
+        .args([tsv_fixture(), "-f", "City,Name"])
+        .output()
+        .unwrap();
+    assert!(out.status.success());
+    assert_eq!(
+        String::from_utf8(out.stdout).unwrap(),
+        "City\tName\nWien\tAnna\nBerlin\tBob\n"
+    );
+}
+
+#[test]
+fn tsv_select_accepts_joined_fields_flag() {
+    let out = Command::new(env!("CARGO_BIN_EXE_tsv-select"))
+        .args(["-f1", tsv_fixture()])
+        .output()
+        .unwrap();
+    assert!(out.status.success());
+    assert_eq!(
+        String::from_utf8(out.stdout).unwrap(),
+        "Age\n34\n28\n"
+    );
+}
+
+#[test]
+fn tsv_select_escape_decodes_and_reencodes() {
+    let out = Command::new(env!("CARGO_BIN_EXE_tsv-select"))
+        .args([escaped_fixture(), "-e"])
+        .output()
+        .unwrap();
+    assert!(out.status.success());
+    // Each record stays on one line; escaped fields survive the round trip.
+    assert_eq!(
+        String::from_utf8(out.stdout).unwrap(),
+        "name\tnote\nline1\\nline2\ta\\tb\n"
+    );
+}
+
+#[test]
+fn tsv_select_without_escape_passes_escapes_through_raw() {
+    let out = Command::new(env!("CARGO_BIN_EXE_tsv-select"))
+        .arg(escaped_fixture())
+        .output()
+        .unwrap();
+    assert!(out.status.success());
+    assert_eq!(
+        String::from_utf8(out.stdout).unwrap(),
+        "name\tnote\nline1\\nline2\ta\\tb\n"
+    );
+}
+
+#[test]
+fn tsv_select_rejects_out_of_range_index() {
+    let out = Command::new(env!("CARGO_BIN_EXE_tsv-select"))
+        .args([tsv_fixture(), "-f", "9"])
+        .output()
+        .unwrap();
+    assert!(!out.status.success());
+}
+
+#[test]
+fn tsv_select_rejects_unknown_column_name() {
+    let out = Command::new(env!("CARGO_BIN_EXE_tsv-select"))
+        .args([tsv_fixture(), "-f", "Nope"])
+        .output()
+        .unwrap();
+    assert!(!out.status.success());
+}
+
+#[test]
+fn tsv_select_missing_file_fails() {
+    let out = Command::new(env!("CARGO_BIN_EXE_tsv-select"))
+        .arg("does-not-exist.tsv")
+        .output()
+        .unwrap();
+    assert!(!out.status.success());
+}
+
+#[test]
+fn tsv_select_no_arguments_shows_usage() {
+    let out = Command::new(env!("CARGO_BIN_EXE_tsv-select"))
+        .output()
+        .unwrap();
+    assert_eq!(out.status.code(), Some(2));
+    assert!(String::from_utf8(out.stderr).unwrap().contains("Usage:"));
+}

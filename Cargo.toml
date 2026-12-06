@@ -20,3 +20,7 @@ path = "src/bin/tsv_to_md.rs"
 [[bin]]
 name = "tsv-geo"
 path = "src/bin/tsv_geo.rs"
+
+[[bin]]
+name = "tsv-select"
+path = "src/bin/tsv_select.rs"
