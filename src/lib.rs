@@ -152,33 +152,40 @@ pub fn unescape_cell(cell: &str) -> String {
     out
 }
 
+/// Render one row as a TSV line (with trailing newline), keeping only
+/// `columns` (zero-based) when given. When `escape` is set, fields are
+/// backslash-escaped via [`escape_cell`].
+pub fn to_tsv_line(row: &[String], columns: Option<&[usize]>, escape: bool) -> String {
+    let cells: Vec<&str> = match columns {
+        None => row.iter().map(String::as_str).collect(),
+        Some(cols) => cols
+            .iter()
+            .map(|&i| row.get(i).map(String::as_str).unwrap_or(""))
+            .collect(),
+    };
+    let mut out = String::new();
+    let mut first = true;
+    for cell in cells {
+        if !first {
+            out.push('\t');
+        }
+        first = false;
+        if escape {
+            out.push_str(&escape_cell(cell));
+        } else {
+            out.push_str(cell);
+        }
+    }
+    out.push('\n');
+    out
+}
+
 /// Render a grid as TSV, keeping only `columns` (zero-based) when given.
 /// When `escape` is set, fields are backslash-escaped via [`escape_cell`].
 pub fn to_tsv(rows: &[Vec<String>], columns: Option<&[usize]>, escape: bool) -> String {
-    let mut out = String::new();
-    for row in rows {
-        let cells: Vec<&str> = match columns {
-            None => row.iter().map(String::as_str).collect(),
-            Some(cols) => cols
-                .iter()
-                .map(|&i| row.get(i).map(String::as_str).unwrap_or(""))
-                .collect(),
-        };
-        let mut first = true;
-        for cell in cells {
-            if !first {
-                out.push('\t');
-            }
-            first = false;
-            if escape {
-                out.push_str(&escape_cell(cell));
-            } else {
-                out.push_str(cell);
-            }
-        }
-        out.push('\n');
-    }
-    out
+    rows.iter()
+        .map(|row| to_tsv_line(row, columns, escape))
+        .collect()
 }
 
 /// A column selector: zero-based index or a header name.
@@ -946,5 +953,20 @@ mod tests {
     fn table_read_missing_file_is_io_error() {
         let result = Table::read(Path::new("does-not-exist.tsv"), false);
         assert!(matches!(result, Err(Error::Io(_))));
+    }
+
+    #[test]
+    fn to_tsv_line_renders_single_row() {
+        let row = vec!["a".to_string(), "b".to_string(), "c".to_string()];
+        assert_eq!(to_tsv_line(&row, None, false), "a\tb\tc\n");
+        assert_eq!(to_tsv_line(&row, Some(&[2, 0]), false), "c\ta\n");
+        assert_eq!(to_tsv_line(&row, Some(&[0, 9]), false), "a\t\n");
+    }
+
+    #[test]
+    fn to_tsv_line_escapes_when_asked() {
+        let row = vec!["x\ny".to_string(), "a\tb".to_string()];
+        assert_eq!(to_tsv_line(&row, None, true), "x\\ny\ta\\tb\n");
+        assert_eq!(to_tsv_line(&row, None, false), "x\ny\ta\tb\n");
     }
 }
