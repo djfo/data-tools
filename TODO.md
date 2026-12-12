@@ -12,6 +12,12 @@
 
 ## Deferred Work
 
+- `xlsx` shorthands lost in the migration to clap (tests in `tests/cli.rs`
+  are `#[ignore]`d until these land):
+  - `-<n>` as shorthand for `-d n` (e.g. `-42` drops the first 42 rows).
+    clap rejects a lone dash followed by digits as an unknown argument, so
+    this likely needs small argv preprocessing before handing over to clap.
+  - `-x` as shorthand for `--header-format excel`.
 - Make `xlsx` accept all spreadsheet formats calamine supports (`.xlsx`,
   `.xlsb`, `.xls`, `.ods`) instead of only `.xlsx`: switch `read_first_sheet`
   in `src/lib.rs` from `open_workbook` with the pinned `calamine::Xlsx` reader

@@ -5,4 +5,4 @@ edition = "2021"
 
 [dependencies]
 core = { path = "../core" }
-calamine = "0.26"
+calamine = "0.40"
