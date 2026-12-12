@@ -1,3 +1,4 @@
+use core::args::parse_numeric_shorthand;
 use std::io::Write;
 use std::path::Path;
 use std::process::ExitCode;
@@ -54,14 +55,8 @@ fn main() -> ExitCode {
     let mapped = iter.flat_map(|arg| {
         if &arg == "-x" {
             vec!["--header-format".to_string(), "excel".to_string()]
-        } else if arg.starts_with("-")
-            && arg.len() > 1
-            && arg[1..].bytes().all(|b| b.is_ascii_digit())
-        {
-            match arg[1..].parse::<usize>() {
-                Ok(n) => vec!["-d".to_string(), n.to_string()],
-                Err(_) => std::process::exit(2),
-            }
+        } else if let Ok(n) = parse_numeric_shorthand(&arg) {
+            vec!["-d".to_string(), n.to_string()]
         } else {
             vec![arg.clone()]
         }

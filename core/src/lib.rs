@@ -2,6 +2,8 @@
 
 use std::fmt;
 
+pub mod args;
+
 /// Errors produced by the tools and libraries.
 #[derive(Debug)]
 pub enum Error {
