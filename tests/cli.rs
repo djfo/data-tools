@@ -269,7 +269,6 @@ fn run_xlsx(args: &[&str]) -> std::process::Output {
 }
 
 #[test]
-#[ignore = "TODO: -x shorthand for --header-format excel not yet supported by the clap parser"]
 fn x_prepends_excel_column_names() {
     let out = run_xlsx(&[fixture(), "-x"]);
     assert!(out.status.success());
@@ -280,7 +279,6 @@ fn x_prepends_excel_column_names() {
 }
 
 #[test]
-#[ignore = "TODO: -x shorthand for --header-format excel not yet supported by the clap parser"]
 fn header_format_excel_equals_x() {
     let long = run_xlsx(&[fixture(), "--header-format", "excel"]);
     let short = run_xlsx(&[fixture(), "-x"]);
@@ -297,7 +295,6 @@ fn header_format_none_matches_default() {
 }
 
 #[test]
-#[ignore = "TODO: -x shorthand for --header-format excel not yet supported by the clap parser"]
 fn x_with_fields_names_selected_columns() {
     let out = run_xlsx(&[fixture(), "-x", "-f", "C,A"]);
     assert!(out.status.success());
@@ -308,7 +305,6 @@ fn x_with_fields_names_selected_columns() {
 }
 
 #[test]
-#[ignore = "TODO: -x shorthand for --header-format excel not yet supported by the clap parser"]
 fn x_with_escape_succeeds() {
     let out = run_xlsx(&[multiline_fixture(), "-x", "-e"]);
     assert!(out.status.success());
@@ -341,7 +337,6 @@ fn stdout_of(args: &[&str]) -> String {
 }
 
 #[test]
-#[ignore = "TODO: -<n> shorthand for -d n not yet supported by the clap parser"]
 fn drop_removes_leading_rows() {
     assert_eq!(stdout_of(&[fixture(), "-1"]), SAMPLE_BODY);
     assert_eq!(stdout_of(&[fixture(), "-d", "1"]), SAMPLE_BODY);
@@ -350,7 +345,6 @@ fn drop_removes_leading_rows() {
 }
 
 #[test]
-#[ignore = "TODO: -<n> shorthand for -d n not yet supported by the clap parser"]
 fn drop_zero_is_noop() {
     let default = stdout_of(&[fixture()]);
     assert_eq!(stdout_of(&[fixture(), "-0"]), default);
@@ -363,14 +357,12 @@ fn drop_beyond_row_count_yields_empty_output() {
 }
 
 #[test]
-#[ignore = "TODO: -<n> shorthand for -d n not yet supported by the clap parser"]
 fn drop_last_occurrence_wins() {
     assert_eq!(stdout_of(&[fixture(), "-1", "-2"]), "Bob\t28\tBerlin\n");
     assert_eq!(stdout_of(&[fixture(), "-2", "-d", "1"]), SAMPLE_BODY);
 }
 
 #[test]
-#[ignore = "TODO: -<n> shorthand for -d n and -x shorthand for --header-format excel not yet supported by the clap parser"]
 fn drop_keeps_excel_header_with_pre_drop_width() {
     assert_eq!(
         stdout_of(&[fixture(), "-1", "-x"]),
@@ -380,7 +372,6 @@ fn drop_keeps_excel_header_with_pre_drop_width() {
 }
 
 #[test]
-#[ignore = "TODO: -<n> shorthand for -d n not yet supported by the clap parser"]
 fn drop_combines_with_fields_and_escape() {
     assert_eq!(
         stdout_of(&[fixture(), "-1", "-f", "C,A"]),

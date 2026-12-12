@@ -50,7 +50,23 @@ struct Cli {
 }
 
 fn main() -> ExitCode {
-    let cli = Cli::parse();
+    let iter = std::env::args();
+    let mapped = iter.flat_map(|arg| {
+        if &arg == "-x" {
+            vec!["--header-format".to_string(), "excel".to_string()]
+        } else if arg.starts_with("-")
+            && arg.len() > 1
+            && arg[1..].bytes().all(|b| b.is_ascii_digit())
+        {
+            match arg[1..].parse::<usize>() {
+                Ok(n) => vec!["-d".to_string(), n.to_string()],
+                Err(_) => std::process::exit(2),
+            }
+        } else {
+            vec![arg.clone()]
+        }
+    });
+    let cli = Cli::parse_from(mapped);
     let header = cli.header_format.unwrap_or_default();
     match run(
         &cli.file,
