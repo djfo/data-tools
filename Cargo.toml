@@ -4,7 +4,7 @@ members = ["core", "tsv-lib", "excel-lib", "geo-lib", "md-lib"]
 [package]
 name = "data"
 version = "0.1.0"
-edition = "2021"
+edition = "2024"
 
 [dependencies]
 core = { path = "core" }

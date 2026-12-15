@@ -1,4 +1,4 @@
-use core::args::parse_numeric_shorthand;
+use core::args::Args;
 use std::io::Write;
 use std::path::Path;
 use std::process::ExitCode;
@@ -6,8 +6,8 @@ use std::process::ExitCode;
 use clap::Parser;
 
 use data::{
-    column_header, drop_rows, parse_columns, parse_header_format, parse_row_count,
-    read_first_sheet, to_tsv, Error, HeaderFormat,
+    Error, HeaderFormat, column_header, drop_rows, parse_columns, parse_header_format,
+    parse_row_count, read_first_sheet, to_tsv,
 };
 
 /// Convert the first worksheet of an Excel document to TSV on stdout.
@@ -51,17 +51,10 @@ struct Cli {
 }
 
 fn main() -> ExitCode {
-    let iter = std::env::args();
-    let mapped = iter.flat_map(|arg| {
-        if &arg == "-x" {
-            vec!["--header-format".to_string(), "excel".to_string()]
-        } else if let Ok(n) = parse_numeric_shorthand(&arg) {
-            vec!["-d".to_string(), n.to_string()]
-        } else {
-            vec![arg.clone()]
-        }
-    });
-    let cli = Cli::parse_from(mapped);
+    let cli: Cli = Args::new()
+        .alias("-x", vec!["--header-format", "excel"])
+        .numeric_shorthand("-d")
+        .parse();
     let header = cli.header_format.unwrap_or_default();
     match run(
         &cli.file,
