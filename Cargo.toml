@@ -7,12 +7,16 @@ version = "0.1.0"
 edition = "2021"
 
 [dependencies]
-clap = { version = "4", features = ["derive"] }
 core = { path = "core" }
 tsv-lib = { path = "tsv-lib" }
 excel-lib = { path = "excel-lib" }
 geo-lib = { path = "geo-lib" }
 md-lib = { path = "md-lib" }
+clap = { workspace = true }
+ureq = { workspace = true }
+
+[workspace.dependencies]
+clap = { version = "4", features = ["derive"] }
 ureq = "3"
 
 [[bin]]
